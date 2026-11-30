@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomo.common.exception.BusinessException;
+import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.common.exception.GlobalExceptionHandler;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,8 +69,8 @@ class TodoExceptionHandlerTest {
   }
 
   @Test
-  @DisplayName("To-do 하위 예외도 기존 BusinessException 핸들러가 처리한다")
-  void handlesTodoExceptionSubclass() throws Exception {
+  @DisplayName("To-do 미존재 오류도 기존 BusinessException 핸들러가 404로 처리한다")
+  void handlesTodoNotFound() throws Exception {
     // when
     MockHttpServletResponse response =
         mockMvc.perform(get("/test/todo-missing")).andReturn().getResponse();
@@ -86,7 +87,7 @@ class TodoExceptionHandlerTest {
   }
 
   @Test
-  @DisplayName("예상 시간 도메인 검증 실패는 서버 오류 대신 400으로 반환한다")
+  @DisplayName("예상 시간 도메인 검증 실패는 서버 오류 대신 400 INVALID_REQUEST로 반환한다")
   void handlesInvalidEstimate() throws Exception {
     // when
     MockHttpServletResponse response =
@@ -100,7 +101,7 @@ class TodoExceptionHandlerTest {
                 .path("error")
                 .path("code")
                 .asText())
-        .isEqualTo(TodoErrorCode.INVALID_TODO_ESTIMATE.code());
+        .isEqualTo(CommonErrorCode.INVALID_REQUEST.code());
   }
 
   private static Stream<Arguments> errorContracts() {
@@ -114,7 +115,6 @@ class TodoExceptionHandlerTest {
         Arguments.of(TodoErrorCode.TODO_NOT_FOUND, "TODO_NOT_FOUND", 404),
         Arguments.of(TodoErrorCode.TODO_UPDATE_CONFLICT, "TODO_UPDATE_CONFLICT", 409),
         Arguments.of(TodoErrorCode.TODO_DELETE_CONFLICT, "TODO_DELETE_CONFLICT", 409),
-        Arguments.of(TodoErrorCode.INVALID_TODO_ESTIMATE, "INVALID_TODO_ESTIMATE", 400),
         Arguments.of(TodoErrorCode.TODO_STATE_CONFLICT, "TODO_STATE_CONFLICT", 409));
   }
 
@@ -127,12 +127,12 @@ class TodoExceptionHandlerTest {
 
     @GetMapping("/test/todo-missing")
     public void missing() {
-      throw new TodoNotFoundException();
+      throw new BusinessException(TodoErrorCode.TODO_NOT_FOUND);
     }
 
     @GetMapping("/test/todo-estimate")
     public void estimate() {
-      throw new InvalidTodoEstimateException();
+      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
   }
 }
