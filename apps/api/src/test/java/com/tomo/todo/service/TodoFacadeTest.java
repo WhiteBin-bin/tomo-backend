@@ -11,8 +11,10 @@ import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.todo.entity.TodoPriority;
+import com.tomo.todo.exception.TodoErrorCode;
 import com.tomo.todo.service.command.CreateTodoCommand;
 import com.tomo.todo.service.command.UpdateTodoCommand;
+import com.tomo.todo.service.command.UpdateTodoCompletionCommand;
 import com.tomo.todo.service.model.TodoCalendarItemResult;
 import com.tomo.todo.service.model.TodoDetailResult;
 import com.tomo.todo.service.model.TodoListResult;
@@ -209,6 +211,95 @@ class TodoFacadeTest {
   }
 
   @Test
+  @DisplayName("유효한 사용자 ID와 todoId로 To-do 삭제를 요청하면 삭제 서비스를 호출한다")
+  void deletesTodo() {
+    // when
+    facade.deleteTodo(USER_ID, TODO_ID);
+
+    // then
+    verify(todoCommandService).deleteTodo(USER_ID, TODO_ID);
+  }
+
+  @Test
+  @DisplayName("To-do 삭제 시 사용자 ID가 없으면 INVALID_ACCESS_TOKEN으로 거부한다")
+  void rejectsDeleteWithoutUserId() {
+    // when
+    Throwable thrown = catchThrowable(() -> facade.deleteTodo(" ", TODO_ID));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_ACCESS_TOKEN));
+    verifyNoInteractions(todoCommandService);
+  }
+
+  @Test
+  @DisplayName("To-do 삭제 시 todoId가 0 이하이면 삭제 서비스 호출 전에 INVALID_TODO_ID로 거부한다")
+  void rejectsDeleteWithInvalidTodoId() {
+    // when
+    Throwable thrown = catchThrowable(() -> facade.deleteTodo(USER_ID, 0L));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(TodoErrorCode.INVALID_TODO_ID));
+    verifyNoInteractions(todoCommandService);
+  }
+
+  @Test
+  @DisplayName("유효한 사용자 ID와 완료 상태 변경 정보로 요청하면 완료 상태 변경 서비스를 호출한다")
+  void updatesTodoCompletion() {
+    // given
+    UpdateTodoCompletionCommand command = new UpdateTodoCompletionCommand(USER_ID, TODO_ID, true);
+
+    // when
+    facade.updateTodoCompletion(command);
+
+    // then
+    verify(todoCommandService).updateTodoCompletion(command);
+  }
+
+  @Test
+  @DisplayName("To-do 완료 상태 변경 시 사용자 ID가 없으면 INVALID_ACCESS_TOKEN으로 거부한다")
+  void rejectsUpdateTodoCompletionWithoutUserId() {
+    // given
+    UpdateTodoCompletionCommand command = new UpdateTodoCompletionCommand(" ", TODO_ID, true);
+
+    // when
+    Throwable thrown = catchThrowable(() -> facade.updateTodoCompletion(command));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(AuthErrorCode.INVALID_ACCESS_TOKEN));
+    verifyNoInteractions(todoCommandService);
+  }
+
+  @Test
+  @DisplayName("To-do 완료 상태 변경 시 todoId나 isCompleted가 유효하지 않으면 INVALID_REQUEST로 거부한다")
+  void rejectsUpdateTodoCompletionWithInvalidCommand() {
+    // given
+    UpdateTodoCompletionCommand command = new UpdateTodoCompletionCommand(USER_ID, 0L, true);
+
+    // when
+    Throwable thrown = catchThrowable(() -> facade.updateTodoCompletion(command));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(CommonErrorCode.INVALID_REQUEST));
+    verifyNoInteractions(todoCommandService);
+  }
+
+  @Test
   @DisplayName("유효한 사용자 ID로 To-do 상세 조회를 요청하면 조회 서비스 결과를 반환한다")
   void getsTodoDetail() {
     // given
@@ -280,7 +371,7 @@ class TodoFacadeTest {
     TodoCalendarQuery query =
         new TodoCalendarQuery(USER_ID, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31));
     List<TodoCalendarItemResult> expected =
-        List.of(new TodoCalendarItemResult(DUE_DATE, "공부공부", true));
+        List.of(new TodoCalendarItemResult(1L, DUE_DATE, "공부공부", true));
     when(todoQueryService.getCalendarTodos(query)).thenReturn(expected);
 
     // when
