@@ -2,6 +2,7 @@ package com.tomo.user.controller;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -11,8 +12,10 @@ import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.auth.token.AccessTokenProvider;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.logging.RequestLoggingConfig;
+import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.service.LoginSessionFacade;
 import com.tomo.user.service.LoginSessionService;
+import com.tomo.user.service.NicknameService;
 import com.tomo.user.service.SocialLoginFacade;
 import com.tomo.user.service.model.SocialLoginResult;
 import com.tomo.user.service.model.TokenRefreshResult;
@@ -50,6 +53,24 @@ class AuthEndpointSecurityTest {
   @MockitoBean private LoginSessionFacade loginSessionFacade;
   @MockitoBean private LoginSessionService loginSessionService;
   @MockitoBean private SocialLoginFacade socialLoginFacade;
+  @MockitoBean private NicknameService nicknameService;
+
+  @Test
+  @DisplayName("가입 토큰으로 닉네임을 조회하면 공통 응답의 isAvailable을 반환한다")
+  void allowsNicknameCheckWithSignupToken() throws Exception {
+    // given
+    when(nicknameService.checkAvailability("Bearer signup-jwt", "집중토모")).thenReturn(true);
+
+    // when
+    // then
+    mockMvc
+        .perform(
+            get("/api/v1/auth/nickname")
+                .param("nickname", "집중토모")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer signup-jwt"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.isAvailable").value(true));
+  }
 
   @Test
   @DisplayName("재발급 API는 Access JWT 없이 Refresh Bearer 토큰을 받아 처리한다")
@@ -235,5 +256,23 @@ class AuthEndpointSecurityTest {
                 .content("{\"authorizationCode\":\"invalid-code\"}"))
         .andExpect(status().isUnauthorized())
         .andExpect(jsonPath("$.error.code").value("OAUTH_AUTHENTICATION_FAILED"));
+  }
+
+  @Test
+  @DisplayName("nickname 파라미터 누락 시 400 INVALID_NICKNAME을 반환한다")
+  void rejectsMissingNicknameParameter() throws Exception {
+    // given
+    when(nicknameService.checkAvailability("Bearer signup-jwt", null))
+        .thenThrow(new BusinessException(UserErrorCode.INVALID_NICKNAME));
+
+    // when
+    // then
+    mockMvc
+        .perform(
+            get("/api/v1/auth/nickname").header(HttpHeaders.AUTHORIZATION, "Bearer signup-jwt"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_NICKNAME"));
+
+    verify(nicknameService).checkAvailability("Bearer signup-jwt", null);
   }
 }

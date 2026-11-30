@@ -1,10 +1,13 @@
 package com.tomo.user.controller;
 
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -16,6 +19,8 @@ import com.tomo.user.entity.SocialProvider;
 import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.service.LoginSessionService;
 import com.tomo.user.service.UserProfileFacade;
+import com.tomo.user.service.UserSignupFacade;
+import com.tomo.user.service.model.TokenRefreshResult;
 import com.tomo.user.service.model.UserProfileResult;
 import io.jsonwebtoken.Jwts;
 import java.time.Clock;
@@ -29,10 +34,13 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 @WebMvcTest(UserController.class)
 @Import({SecurityConfig.class, UserControllerTest.JwtTestConfig.class})
@@ -49,6 +57,7 @@ class UserControllerTest {
 
   @MockitoBean private LoginSessionService loginSessionService;
   @MockitoBean private UserProfileFacade userProfileFacade;
+  @MockitoBean private UserSignupFacade userSignupFacade;
 
   @Test
   @DisplayName("유효한 JWT로 본인의 계정 및 프로필을 조회한다")
@@ -185,6 +194,120 @@ class UserControllerTest {
     result
         .andExpect(status().isForbidden())
         .andExpect(jsonPath("$.error.code").value("PROFILE_VIEW_FORBIDDEN"));
+  }
+
+  @Test
+  @DisplayName("가입 프로필은 multipart JSON을 받아 토큰 발급 결과를 반환한다")
+  void registersProfileWithMultipart() throws Exception {
+    // given
+    MockMultipartFile requestPart =
+        new MockMultipartFile(
+            "request",
+            "request.json",
+            MediaType.APPLICATION_JSON_VALUE,
+            """
+                {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
+                """
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    when(userSignupFacade.completeSignup(
+            org.mockito.ArgumentMatchers.eq("Bearer signup-jwt"),
+            org.mockito.ArgumentMatchers.eq("집중토모"),
+            org.mockito.ArgumentMatchers.eq(true),
+            org.mockito.ArgumentMatchers.eq(true),
+            org.mockito.ArgumentMatchers.eq(true),
+            org.mockito.ArgumentMatchers.isNull()))
+        .thenReturn(
+            new UserSignupFacade.SignupResult(
+                new TokenRefreshResult("access", "refresh", 3600, 604800),
+                "집중토모",
+                "https://example.com/default.png"));
+
+    // then
+    mockMvc
+        .perform(
+            multipart("/api/v1/users/me/profile")
+                .file(requestPart)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer signup-jwt"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.user.nickname").value("집중토모"))
+        .andExpect(jsonPath("$.data.accessToken").value("access"));
+  }
+
+  @Test
+  @DisplayName("이미지 파일을 2개 전달하면 400 INVALID_IMAGE_FILE을 반환한다")
+  void rejectsMultipleProfileImages() throws Exception {
+    // given
+    MockMultipartFile requestPart =
+        new MockMultipartFile(
+            "request",
+            "request.json",
+            MediaType.APPLICATION_JSON_VALUE,
+            """
+                    {
+                      "nickname": "집중토모",
+                      "agreements": {
+                        "age14OrOlder": true,
+                        "termsAgreed": true,
+                        "privacyAgreed": true
+                      }
+                    }
+                    """
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    MockMultipartFile first =
+        new MockMultipartFile("file", "first.png", "image/png", new byte[] {1});
+
+    MockMultipartFile second =
+        new MockMultipartFile("file", "second.png", "image/png", new byte[] {2});
+
+    // then
+    mockMvc
+        .perform(
+            multipart("/api/v1/users/me/profile")
+                .file(requestPart)
+                .file(first)
+                .file(second)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer signup-jwt"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_IMAGE_FILE"));
+
+    verifyNoInteractions(userSignupFacade);
+  }
+
+  @Test
+  @DisplayName("업로드 용량 초과 예외는 413 IMAGE_FILE_TOO_LARGE를 반환한다")
+  void returnsImageTooLargeError() throws Exception {
+    // given
+    MockMultipartFile requestPart =
+        new MockMultipartFile(
+            "request",
+            "request.json",
+            MediaType.APPLICATION_JSON_VALUE,
+            """
+                    {
+                      "nickname": "집중토모",
+                      "agreements": {
+                        "age14OrOlder": true,
+                        "termsAgreed": true,
+                        "privacyAgreed": true
+                      }
+                    }
+                    """
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+    when(userSignupFacade.completeSignup(
+            eq("Bearer signup-jwt"), eq("집중토모"), eq(true), eq(true), eq(true), isNull()))
+        .thenThrow(new MaxUploadSizeExceededException(5L * 1024 * 1024));
+
+    // then
+    mockMvc
+        .perform(
+            multipart("/api/v1/users/me/profile")
+                .file(requestPart)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer signup-jwt"))
+        .andExpect(status().is(413))
+        .andExpect(jsonPath("$.error.code").value("IMAGE_FILE_TOO_LARGE"))
+        .andExpect(jsonPath("$.meta.requestId").exists());
   }
 
   private String accessToken() {
