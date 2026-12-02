@@ -1,0 +1,191 @@
+package com.tomo.focus.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.tomo.common.exception.BusinessException;
+import com.tomo.focus.entity.FocusSessionStatus;
+import com.tomo.focus.exception.FocusErrorCode;
+import com.tomo.focus.service.command.LinkFocusSessionTodoCommand;
+import com.tomo.focus.service.command.StartFocusSessionCommand;
+import com.tomo.focus.service.model.FocusSessionResult;
+import com.tomo.focus.service.model.FocusSessionTodoLinkResult;
+import com.tomo.todo.exception.TodoErrorCode;
+import com.tomo.todo.service.TodoFocusQueryService;
+import com.tomo.todo.service.model.TodoFocusAccess;
+import com.tomo.user.service.UserFocusSessionLockService;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class FocusFacadeTest {
+  private static final String USER_ID = "user-id";
+
+  @Mock private FocusCommandService focusCommandService;
+  @Mock private TodoFocusQueryService todoFocusQueryService;
+  @Mock private UserFocusSessionLockService userFocusSessionLockService;
+
+  private FocusFacade focusFacade;
+
+  @BeforeEach
+  void setUp() {
+    focusFacade =
+        new FocusFacade(focusCommandService, todoFocusQueryService, userFocusSessionLockService);
+  }
+
+  @Test
+  @DisplayName("To-do가 없는 요청은 사용자 잠금 후 집중 세션 생성을 요청한다")
+  void startsSessionWithoutTodo() {
+    // given
+    StartFocusSessionCommand command = new StartFocusSessionCommand(USER_ID, 25, 5, 4, null);
+    FocusSessionResult expected = new FocusSessionResult("session_01J9ABCDEF");
+    when(userFocusSessionLockService.lockUser(USER_ID)).thenReturn(true);
+    when(focusCommandService.startSession(command)).thenReturn(expected);
+
+    // when
+    FocusSessionResult result = focusFacade.startSession(command);
+
+    // then
+    assertThat(result).isEqualTo(expected);
+    verify(userFocusSessionLockService).lockUser(USER_ID);
+    verify(focusCommandService).startSession(command);
+    verifyNoInteractions(todoFocusQueryService);
+  }
+
+  @Test
+  @DisplayName("다른 사용자의 To-do는 TODO_ACCESS_FORBIDDEN으로 거부한다")
+  void rejectsTodoOwnedByAnotherUser() {
+    // given
+    StartFocusSessionCommand command = new StartFocusSessionCommand(USER_ID, 25, 5, 4, 1L);
+    when(userFocusSessionLockService.lockUser(USER_ID)).thenReturn(true);
+    when(todoFocusQueryService.getTodoFocusAccess(USER_ID, 1L))
+        .thenReturn(TodoFocusAccess.FORBIDDEN);
+
+    // when
+    Throwable thrown = catchThrowable(() -> focusFacade.startSession(command));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(FocusErrorCode.TODO_ACCESS_FORBIDDEN));
+  }
+
+  @Test
+  @DisplayName("없는 To-do는 TODO_NOT_FOUND로 거부한다")
+  void rejectsMissingTodo() {
+    // given
+    StartFocusSessionCommand command = new StartFocusSessionCommand(USER_ID, 25, 5, 4, 1L);
+    when(userFocusSessionLockService.lockUser(USER_ID)).thenReturn(true);
+    when(todoFocusQueryService.getTodoFocusAccess(USER_ID, 1L))
+        .thenThrow(new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
+
+    // when
+    Throwable thrown = catchThrowable(() -> focusFacade.startSession(command));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(TodoErrorCode.TODO_NOT_FOUND));
+  }
+
+  @Test
+  @DisplayName("소유한 진행 중 세션에 본인 To-do를 연결하고 세션 정보를 반환한다")
+  void linksTodoToOwnedSession() {
+    // given
+    LinkFocusSessionTodoCommand command =
+        new LinkFocusSessionTodoCommand(USER_ID, "session_01J9ABCDEF", 1L);
+    FocusSessionTodoLinkResult expected =
+        new FocusSessionTodoLinkResult(
+            command.sessionId(),
+            FocusSessionStatus.FOCUSING,
+            25,
+            5,
+            4,
+            OffsetDateTime.of(2026, 10, 6, 1, 0, 0, 0, ZoneOffset.UTC));
+    when(focusCommandService.getSessionForTodoLink(command)).thenReturn(expected);
+    when(todoFocusQueryService.getTodoFocusAccess(USER_ID, 1L))
+        .thenReturn(TodoFocusAccess.AVAILABLE);
+
+    // when
+    FocusSessionTodoLinkResult result = focusFacade.linkTodo(command);
+
+    // then
+    assertThat(result).isEqualTo(expected);
+    verify(focusCommandService).linkTodo(command);
+  }
+
+  @Test
+  @DisplayName("없는 To-do는 TODO_NOT_FOUND로 거부하고 세션 연결을 변경하지 않는다")
+  void rejectsMissingTodoForLink() {
+    // given
+    LinkFocusSessionTodoCommand command =
+        new LinkFocusSessionTodoCommand(USER_ID, "session_01J9ABCDEF", 1L);
+    when(focusCommandService.getSessionForTodoLink(command))
+        .thenReturn(
+            new FocusSessionTodoLinkResult(
+                command.sessionId(),
+                FocusSessionStatus.FOCUSING,
+                25,
+                5,
+                4,
+                OffsetDateTime.now(ZoneOffset.UTC)));
+    when(todoFocusQueryService.getTodoFocusAccess(USER_ID, 1L))
+        .thenThrow(new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
+
+    // when
+    Throwable thrown = catchThrowable(() -> focusFacade.linkTodo(command));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode()).isEqualTo(TodoErrorCode.TODO_NOT_FOUND));
+    verify(focusCommandService, org.mockito.Mockito.never()).linkTodo(command);
+  }
+
+  @Test
+  @DisplayName("다른 사용자의 To-do는 FOCUS_SESSION_TODO_LINK_FORBIDDEN으로 거부한다")
+  void rejectsTodoOwnedByAnotherUserForLink() {
+    // given
+    LinkFocusSessionTodoCommand command =
+        new LinkFocusSessionTodoCommand(USER_ID, "session_01J9ABCDEF", 1L);
+    when(focusCommandService.getSessionForTodoLink(command))
+        .thenReturn(
+            new FocusSessionTodoLinkResult(
+                command.sessionId(),
+                FocusSessionStatus.FOCUSING,
+                25,
+                5,
+                4,
+                OffsetDateTime.now(ZoneOffset.UTC)));
+    when(todoFocusQueryService.getTodoFocusAccess(USER_ID, 1L))
+        .thenReturn(TodoFocusAccess.FORBIDDEN);
+
+    // when
+    Throwable thrown = catchThrowable(() -> focusFacade.linkTodo(command));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            exception ->
+                assertThat(exception.getErrorCode())
+                    .isEqualTo(FocusErrorCode.FOCUS_SESSION_TODO_LINK_FORBIDDEN));
+    verify(focusCommandService, org.mockito.Mockito.never()).linkTodo(command);
+  }
+}
