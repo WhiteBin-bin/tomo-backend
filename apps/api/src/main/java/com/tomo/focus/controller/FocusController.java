@@ -8,6 +8,9 @@ import com.tomo.focus.dto.request.FocusSessionExtensionRequest;
 import com.tomo.focus.dto.request.FocusSessionStartRequest;
 import com.tomo.focus.dto.request.FocusSessionStatusUpdateRequest;
 import com.tomo.focus.dto.request.FocusSessionTodoLinkRequest;
+import com.tomo.focus.dto.response.FocusSessionActiveResponse;
+import com.tomo.focus.dto.response.FocusSessionDetailResponse;
+import com.tomo.focus.dto.response.FocusSessionListResponse;
 import com.tomo.focus.dto.response.FocusSessionStartResponse;
 import com.tomo.focus.dto.response.FocusSessionStatusUpdateResponse;
 import com.tomo.focus.dto.response.FocusSessionTodoLinkResponse;
@@ -15,19 +18,27 @@ import com.tomo.focus.service.FocusFacade;
 import com.tomo.focus.service.command.ChangeFocusSessionStatusCommand;
 import com.tomo.focus.service.command.ExtendFocusSessionCommand;
 import com.tomo.focus.service.command.LinkFocusSessionTodoCommand;
+import com.tomo.focus.service.model.ActiveFocusSessionResult;
+import com.tomo.focus.service.model.FocusSessionDetailResult;
+import com.tomo.focus.service.model.FocusSessionListResult;
+import com.tomo.focus.service.model.FocusSessionPeriod;
 import com.tomo.focus.service.model.FocusSessionResult;
 import com.tomo.focus.service.model.FocusSessionStatusChangeResult;
 import com.tomo.focus.service.model.FocusSessionTodoLinkResult;
+import com.tomo.focus.service.query.FocusSessionListQuery;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.time.LocalDate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /** 집중 세션 API를 처리한다. */
@@ -45,6 +56,67 @@ public class FocusController implements FocusApiDocs {
    */
   public FocusController(FocusFacade focusFacade) {
     this.focusFacade = focusFacade;
+  }
+
+  /**
+   * 인증된 사용자의 활성 집중 세션을 조회한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param request HTTP 요청
+   * @return 활성 집중 세션 정보와 서버 시각, 또는 활성 세션이 없으면 session이 null인 응답
+   */
+  @Override
+  @GetMapping("/active")
+  public CommonResponse<FocusSessionActiveResponse> getActiveFocusSession(
+      @AuthenticationPrincipal String userId, HttpServletRequest request) {
+    ActiveFocusSessionResult result = focusFacade.findActiveSession(userId);
+    LOG.debug("활성 집중 세션 조회 완료");
+    return CommonResponse.success(FocusSessionActiveResponse.from(result), request.getRequestId());
+  }
+
+  /**
+   * 인증된 사용자의 기간 내 종료된 집중 세션 목록을 조회한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param period 조회 기간 단위 (DAY, WEEK, MONTH)
+   * @param date 조회할 기간에 포함되는 기준일 (미전달 시 오늘)
+   * @param page 페이지 번호(0부터 시작, 미전달 시 0)
+   * @param size 페이지 크기 (미전달 시 20)
+   * @param request HTTP 요청
+   * @return 집중 세션 목록 페이지 응답
+   */
+  @Override
+  @GetMapping("/sessionList")
+  public CommonResponse<FocusSessionListResponse> getFocusSessionList(
+      @AuthenticationPrincipal String userId,
+      @RequestParam("period") FocusSessionPeriod period,
+      @RequestParam(value = "date", required = false) LocalDate date,
+      @RequestParam(value = "page", required = false) Integer page,
+      @RequestParam(value = "size", required = false) Integer size,
+      HttpServletRequest request) {
+    FocusSessionListQuery query = new FocusSessionListQuery(userId, period, date, page, size);
+    FocusSessionListResult result = focusFacade.getSessionList(query);
+    LOG.debug("집중 세션 목록 조회 완료");
+    return CommonResponse.success(FocusSessionListResponse.from(result), request.getRequestId());
+  }
+
+  /**
+   * 인증된 사용자의 종료된 집중 세션 상세 결과를 조회한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param sessionId 집중 세션 ID
+   * @param request HTTP 요청
+   * @return 집중 세션 상세 조회 응답
+   */
+  @Override
+  @GetMapping("/sessionList/{sessionId}")
+  public CommonResponse<FocusSessionDetailResponse> getFocusSessionDetail(
+      @AuthenticationPrincipal String userId,
+      @PathVariable String sessionId,
+      HttpServletRequest request) {
+    FocusSessionDetailResult result = focusFacade.getSessionDetail(userId, sessionId);
+    LOG.debug("집중 세션 상세 조회 완료");
+    return CommonResponse.success(FocusSessionDetailResponse.from(result), request.getRequestId());
   }
 
   /**
