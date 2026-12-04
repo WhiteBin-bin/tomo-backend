@@ -15,6 +15,7 @@ import com.tomo.focus.repository.FocusRoundRepository;
 import com.tomo.focus.repository.FocusSessionRepository;
 import com.tomo.focus.service.model.FocusSessionDetailSummary;
 import com.tomo.focus.service.model.FocusSessionPeriod;
+import com.tomo.focus.service.model.FocusSessionReflectionAccess;
 import com.tomo.focus.service.model.FocusSessionSummaryItem;
 import com.tomo.focus.service.model.FocusSessionSummaryPage;
 import com.tomo.focus.service.query.FocusSessionListQuery;
@@ -38,7 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** 종료된 집중 세션 목록과 통계를 조회한다. */
 @Service
-public class FocusQueryService {
+public class FocusQueryService implements FocusReflectionSessionQueryService {
   /** 기본 페이지 번호. */
   public static final int DEFAULT_PAGE = 0;
 
@@ -74,6 +75,56 @@ public class FocusQueryService {
     this.focusRoundRepository = focusRoundRepository;
     this.focusIntervalRepository = focusIntervalRepository;
     this.clock = clock;
+  }
+
+  /**
+   * 회고를 작성할 집중 세션의 존재, 소유권 및 종료 상태를 조회한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param sessionId 집중 세션 ID
+   * @return 존재하는 집중 세션의 회고 작성 가능 여부
+   * @throws BusinessException 인증 정보가 없거나, sessionId가 비어 있거나, 집중 세션이 존재하지 않거나, 본인 세션이 아직 종료되지 않은 경우
+   */
+  @Override
+  @Transactional(readOnly = true)
+  public FocusSessionReflectionAccess getSessionForReflection(String userId, String sessionId) {
+    validateUserId(userId);
+    if (sessionId == null || sessionId.isBlank()) {
+      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
+    }
+
+    FocusSession session =
+        focusSessionRepository
+            .findById(sessionId)
+            .orElseThrow(() -> new BusinessException(FocusErrorCode.FOCUS_SESSION_NOT_FOUND));
+    if (!session.getUserId().equals(userId)) {
+      return FocusSessionReflectionAccess.FORBIDDEN;
+    }
+    if (!session.getStatus().isTerminal()) {
+      throw new BusinessException(FocusErrorCode.FOCUS_SESSION_NOT_COMPLETED);
+    }
+    return FocusSessionReflectionAccess.AVAILABLE;
+  }
+
+  /**
+   * 지정한 집중 세션이 인증된 사용자 소유인지 확인한다.
+   *
+   * @param userId 인증된 사용자 ID
+   * @param sessionId 집중 세션 ID
+   * @return 세션이 존재하고 요청한 사용자 소유이면 true, 그렇지 않으면 false
+   * @throws BusinessException 인증 정보가 없거나 sessionId가 비어 있는 경우
+   */
+  @Override
+  @Transactional(readOnly = true)
+  public boolean isSessionOwner(String userId, String sessionId) {
+    validateUserId(userId);
+    if (sessionId == null || sessionId.isBlank()) {
+      throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
+    }
+    return focusSessionRepository
+        .findById(sessionId)
+        .map(session -> session.getUserId().equals(userId))
+        .orElse(false);
   }
 
   /**
@@ -122,12 +173,13 @@ public class FocusQueryService {
             : focusIntervalRepository.findAllByRoundIdInOrderByStartedAtAsc(roundIds);
     Map<Long, List<FocusInterval>> intervalsByRoundId = groupIntervalsByRoundId(intervals);
 
-    Map<String, String> reflectionBySessionId = loadReflectionNotes(sessionIds);
+    Map<String, ReflectionSummary> reflectionBySessionId = loadReflections(sessionIds);
 
     List<FocusSessionSummaryItem> items = new ArrayList<>(sessions.size());
     for (FocusSession session : sessions) {
       List<FocusRound> sessionRounds = roundsBySessionId.getOrDefault(session.getId(), List.of());
       int totalFocusMinutes = calculateTotalFocusMinutes(sessionRounds, intervalsByRoundId);
+      ReflectionSummary reflection = reflectionBySessionId.get(session.getId());
       items.add(
           new FocusSessionSummaryItem(
               session.getId(),
@@ -137,7 +189,8 @@ public class FocusQueryService {
               session.getRepeatCount(),
               totalFocusMinutes,
               session.getTodoId(),
-              reflectionBySessionId.get(session.getId()),
+              reflection == null ? null : reflection.recordId(),
+              reflection == null ? null : reflection.note(),
               session.getStartedAt().atOffset(ZoneOffset.UTC),
               session.getUpdatedAt().atOffset(ZoneOffset.UTC)));
     }
@@ -259,12 +312,14 @@ public class FocusQueryService {
     return grouped;
   }
 
-  private Map<String, String> loadReflectionNotes(List<String> sessionIds) {
+  private Map<String, ReflectionSummary> loadReflections(List<String> sessionIds) {
     List<FocusReflectionNoteProjection> projections =
         focusSessionRepository.findReflectionNotesBySessionIds(sessionIds);
-    Map<String, String> reflectionBySessionId = new HashMap<>();
+    Map<String, ReflectionSummary> reflectionBySessionId = new HashMap<>();
     for (FocusReflectionNoteProjection projection : projections) {
-      reflectionBySessionId.put(projection.getSessionId(), projection.getNote());
+      reflectionBySessionId.put(
+          projection.getSessionId(),
+          new ReflectionSummary(projection.getRecordId(), projection.getNote()));
     }
     return reflectionBySessionId;
   }
@@ -313,6 +368,8 @@ public class FocusQueryService {
         (int) (totalPausedSeconds / SECONDS_PER_MINUTE),
         (int) (totalBreakSeconds / SECONDS_PER_MINUTE));
   }
+
+  private record ReflectionSummary(Long recordId, String note) {}
 
   private record IntervalTotals(int focusMinutes, int pausedMinutes, int breakMinutes) {}
 }
