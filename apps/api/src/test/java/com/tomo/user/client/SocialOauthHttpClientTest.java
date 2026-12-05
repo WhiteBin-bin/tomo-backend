@@ -2,6 +2,7 @@ package com.tomo.user.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
@@ -141,6 +142,75 @@ class SocialOauthHttpClientTest {
 
     // then
     assertThat(accessToken).isEqualTo("issued-token");
+    server.verify();
+  }
+
+  @Test
+  @DisplayName("Google 권한 철회 HTTP 200의 빈 본문을 성공 처리한다")
+  void acceptsBodylessRevokeResponse() {
+    // given
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server
+        .expect(requestTo("https://example.com/revoke"))
+        .andExpect(method(HttpMethod.POST))
+        .andExpect(content().string(containsString("token=abc")))
+        .andRespond(withStatus(HttpStatus.OK));
+    SocialOauthHttpClient client = new SocialOauthHttpClient(builder.build(), new ObjectMapper());
+    LinkedMultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+    form.add("token", "abc");
+
+    // when
+    client.postFormWithoutResponseBody("https://example.com/revoke", form);
+
+    // then
+    server.verify();
+  }
+
+  @Test
+  @DisplayName("연결 해제에서 HTTP 200 이외 응답을 성공 처리하지 않는다")
+  void rejectsNonOkRevokeResponse() {
+    // given
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server
+        .expect(requestTo("https://example.com/revoke"))
+        .andRespond(withStatus(HttpStatus.NO_CONTENT));
+    SocialOauthHttpClient client = new SocialOauthHttpClient(builder.build(), new ObjectMapper());
+    LinkedMultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+    form.add("token", "abc");
+
+    // when
+    Throwable thrown =
+        catchThrowable(
+            () -> client.postFormWithoutResponseBody("https://example.com/revoke", form));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
+    server.verify();
+  }
+
+  @Test
+  @DisplayName("Kakao 연결 해제는 Bearer 토큰을 사용하고 JSON 응답을 확인한다")
+  void sendsBearerUnlinkRequest() {
+    // given
+    RestClient.Builder builder = RestClient.builder();
+    MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+    server
+        .expect(requestTo("https://example.com/unlink"))
+        .andExpect(method(HttpMethod.POST))
+        .andExpect(header("Authorization", "Bearer abc"))
+        .andRespond(withSuccess("{\"id\":12345}", MediaType.APPLICATION_JSON));
+    SocialOauthHttpClient client = new SocialOauthHttpClient(builder.build(), new ObjectMapper());
+
+    // when
+    String id = client.postBearer("https://example.com/unlink", "abc").path("id").asText();
+
+    // then
+    assertThat(id).isEqualTo("12345");
     server.verify();
   }
 }

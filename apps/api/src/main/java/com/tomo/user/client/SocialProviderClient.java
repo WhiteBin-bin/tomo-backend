@@ -1,8 +1,9 @@
 package com.tomo.user.client;
 
+import com.tomo.common.exception.BusinessException;
 import com.tomo.user.entity.SocialProvider;
 
-/** 소셜 인증 제공자별 인가 코드 검증 계약. */
+/** 소셜 제공자별 인가 코드 검증 및 계정 연결 해제 계약. */
 public interface SocialProviderClient {
 
   /**
@@ -20,6 +21,17 @@ public interface SocialProviderClient {
    * @return 검증된 제공자 사용자 식별 정보
    */
   Identity authenticateAuthorizationCode(String authorizationCode, String codeVerifier);
+
+  /**
+   * 탈퇴용 인가 코드를 검증하고 본인 계정인 경우에만 소셜 연결을 해제한다.
+   *
+   * @param authorizationCode 탈퇴용 인가 코드
+   * @param codeVerifier Google PKCE 검증값. Kakao에서는 null
+   * @param expectedProviderSubject 현재 회원에게 연결된 제공자 고유 사용자 ID
+   * @throws BusinessException 인증, 계정 일치 또는 연결 해제에 실패한 경우
+   */
+  void verifyAndDisconnect(
+      String authorizationCode, String codeVerifier, String expectedProviderSubject);
 
   /**
    * 검증된 소셜 사용자 식별 정보.

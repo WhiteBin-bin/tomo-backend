@@ -2,9 +2,11 @@ package com.tomo.user.client;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -12,6 +14,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.user.exception.UserErrorCode;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -81,5 +84,50 @@ class GoogleSocialProviderClientTest {
             BusinessException.class,
             ex -> assertThat(ex.getErrorCode()).isEqualTo(CommonErrorCode.INTERNAL_SERVER_ERROR));
     verifyNoInteractions(http);
+  }
+
+  @Test
+  @DisplayName("Google 탈퇴 인증에서 본인 계정인 경우에만 연결 해제한다")
+  void disconnectsMatchingAccount() throws Exception {
+    // given
+    when(http.postForm(eq("https://oauth2.googleapis.com/token"), any(MultiValueMap.class)))
+        .thenReturn(mapper.readTree("{\"access_token\":\"google-access\"}"));
+    when(http.getProfile("https://openidconnect.googleapis.com/v1/userinfo", "google-access"))
+        .thenReturn(mapper.readTree("{\"sub\":\"google-1\"}"));
+    GoogleSocialProviderClient client =
+        new GoogleSocialProviderClient(http, "client-id", "", "https://example.com/oauth/google");
+
+    // when
+    client.verifyAndDisconnect("code", "A".repeat(43), "google-1");
+
+    // then
+    verify(http)
+        .postFormWithoutResponseBody(
+            eq("https://oauth2.googleapis.com/revoke"),
+            argThat(form -> "google-access".equals(form.getFirst("token"))));
+  }
+
+  @Test
+  @DisplayName("다른 Google 계정이면 연결 해제를 호출하지 않는다")
+  void rejectsDifferentAccountBeforeDisconnection() throws Exception {
+    // given
+    when(http.postForm(eq("https://oauth2.googleapis.com/token"), any(MultiValueMap.class)))
+        .thenReturn(mapper.readTree("{\"access_token\":\"google-access\"}"));
+    when(http.getProfile("https://openidconnect.googleapis.com/v1/userinfo", "google-access"))
+        .thenReturn(mapper.readTree("{\"sub\":\"google-1\"}"));
+    GoogleSocialProviderClient client =
+        new GoogleSocialProviderClient(http, "client-id", "", "https://example.com/oauth/google");
+
+    // when
+    Throwable thrown =
+        catchThrowable(() -> client.verifyAndDisconnect("code", "A".repeat(43), "different"));
+
+    // then
+    assertThat(thrown)
+        .isInstanceOfSatisfying(
+            BusinessException.class,
+            ex ->
+                assertThat(ex.getErrorCode()).isEqualTo(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN));
+    verify(http, never()).postFormWithoutResponseBody(any(), any());
   }
 }

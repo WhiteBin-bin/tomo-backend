@@ -4,15 +4,17 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.user.entity.SocialProvider;
+import com.tomo.user.exception.UserErrorCode;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
-/** Kakao 인가 코드로 소셜 사용자를 검증한다. */
+/** Kakao 인가 코드를 검증하고 회원 탈퇴 시 서비스 연결을 해제한다. */
 @Component
 public class KakaoSocialProviderClient implements SocialProviderClient {
   private static final String TOKEN_URL = "https://kauth.kakao.com/oauth/token";
+  private static final String UNLINK_URL = "https://kapi.kakao.com/v1/user/unlink";
   private static final String PROFILE_URL = "https://kapi.kakao.com/v2/user/me";
 
   private final SocialOauthHttpClient httpClient;
@@ -46,6 +48,36 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
 
   @Override
   public Identity authenticateAuthorizationCode(String authorizationCode, String unusedVerifier) {
+    return fetchProfile(exchangeAccessToken(authorizationCode));
+  }
+
+  /**
+   * 탈퇴용 Kakao 인가 코드로 본인 계정을 확인하고 서비스 연결을 해제한다.
+   *
+   * <p>조회한 사용자 ID가 현재 회원의 소셜 고유 ID와 일치할 때만 연결을 해제한다. 연결 해제 응답에서도 동일한 사용자 ID를 확인한다.
+   *
+   * @param authorizationCode 탈퇴 인증에서 발급된 일회용 인가 코드
+   * @param unusedVerifier Kakao에서 사용하지 않는 PKCE 검증값
+   * @param expectedProviderSubject 현재 회원의 Kakao 고유 사용자 ID
+   * @throws BusinessException 인증 정보가 유효하지 않거나 계정이 다르거나 연결 해제에 실패한 경우
+   */
+  @Override
+  public void verifyAndDisconnect(
+      String authorizationCode, String unusedVerifier, String expectedProviderSubject) {
+    String accessToken = exchangeAccessToken(authorizationCode);
+    Identity identity = fetchProfile(accessToken);
+    if (!identity.providerSubject().equals(expectedProviderSubject)) {
+      throw new BusinessException(UserErrorCode.ACCOUNT_DELETION_FORBIDDEN);
+    }
+    JsonNode response = httpClient.postBearer(UNLINK_URL, accessToken);
+    JsonNode id = response.path("id");
+    if ((!id.isTextual() && !id.isIntegralNumber())
+        || !identity.providerSubject().equals(id.asText())) {
+      throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
+    }
+  }
+
+  private String exchangeAccessToken(String authorizationCode) {
     if (authorizationCode == null || authorizationCode.isBlank()) {
       throw new BusinessException(CommonErrorCode.INVALID_REQUEST);
     }
@@ -66,7 +98,7 @@ public class KakaoSocialProviderClient implements SocialProviderClient {
     if (!accessToken.isTextual() || accessToken.asText().isBlank()) {
       throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
-    return fetchProfile(accessToken.asText());
+    return accessToken.asText();
   }
 
   private Identity fetchProfile(String accessToken) {

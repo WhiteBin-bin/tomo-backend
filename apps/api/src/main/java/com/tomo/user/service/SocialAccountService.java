@@ -7,20 +7,20 @@ import com.tomo.user.entity.AccountStatus;
 import com.tomo.user.entity.SocialIdentity;
 import com.tomo.user.entity.SocialProvider;
 import com.tomo.user.entity.User;
+import com.tomo.user.exception.MySqlDuplicateKeyDetector;
 import com.tomo.user.repository.SocialIdentityRepository;
 import com.tomo.user.repository.UserRepository;
-import java.sql.SQLException;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** 소셜 고유 ID 기준으로 기존 계정을 찾거나 신규 가입 대기 계정을 생성한다. */
 @Service
 public class SocialAccountService {
-  private static final int MYSQL_DUPLICATE_KEY_ERROR_CODE = 1062;
-
   private final UserRepository userRepository;
   private final SocialIdentityRepository socialIdentityRepository;
 
@@ -30,6 +30,7 @@ public class SocialAccountService {
    * @param userRepository 회원 저장소
    * @param socialIdentityRepository 소셜 연결 저장소
    */
+  @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "Spring이 관리하는 빈을 공유 의존성으로 주입받는다.")
   public SocialAccountService(
       UserRepository userRepository, SocialIdentityRepository socialIdentityRepository) {
     this.userRepository = userRepository;
@@ -94,33 +95,13 @@ public class SocialAccountService {
           new SocialIdentity(pending.getId(), provider, subject, null));
 
     } catch (DataIntegrityViolationException exception) {
-      if (isDuplicateKey(exception)) {
+      if (MySqlDuplicateKeyDetector.isDuplicateKey(exception)) {
         throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
       }
       throw exception;
     }
 
     return new Account(pending.getId(), AccountStatus.PENDING, null, null);
-  }
-
-  /**
-   * 데이터베이스 예외의 원인 체인에서 MySQL 중복 키 오류를 확인한다.
-   *
-   * <p>MySQL 오류 번호 1062를 검사해 중복 연결 시도를 동시 요청 충돌로 변환하기 위해 사용한다.
-   *
-   * @param exception 데이터 무결성 예외
-   * @return 중복 키 오류가 확인되면 true
-   */
-  private static boolean isDuplicateKey(Throwable exception) {
-    Throwable cause = exception;
-    while (cause != null) {
-      if (cause instanceof SQLException sql
-          && sql.getErrorCode() == MYSQL_DUPLICATE_KEY_ERROR_CODE) {
-        return true;
-      }
-      cause = cause.getCause();
-    }
-    return false;
   }
 
   /**
@@ -133,4 +114,17 @@ public class SocialAccountService {
    */
   public record Account(
       String userId, AccountStatus status, String nickname, String profileImageUrl) {}
+
+  /**
+   * 탈퇴 회원의 소셜 연결을 제거한다.
+   *
+   * @param userId 탈퇴 사용자 ID
+   * @throws BusinessException 소셜 연결이 이미 변경된 경우
+   */
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void removeForWithdrawal(String userId) {
+    if (socialIdentityRepository.deleteAllByUserId(userId) != 1) {
+      throw new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT);
+    }
+  }
 }

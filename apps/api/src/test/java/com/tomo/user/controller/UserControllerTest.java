@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -20,20 +21,25 @@ import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.service.LoginSessionService;
 import com.tomo.user.service.UserProfileFacade;
 import com.tomo.user.service.UserSignupFacade;
+import com.tomo.user.service.UserWithdrawalFacade;
 import com.tomo.user.service.model.TokenRefreshResult;
 import com.tomo.user.service.model.UserProfileResult;
 import io.jsonwebtoken.Jwts;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
@@ -58,6 +64,7 @@ class UserControllerTest {
   @MockitoBean private LoginSessionService loginSessionService;
   @MockitoBean private UserProfileFacade userProfileFacade;
   @MockitoBean private UserSignupFacade userSignupFacade;
+  @MockitoBean private UserWithdrawalFacade userWithdrawalFacade;
 
   @Test
   @DisplayName("유효한 JWT로 본인의 계정 및 프로필을 조회한다")
@@ -206,16 +213,11 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
-                """
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
+                            """
+                .getBytes(StandardCharsets.UTF_8));
     when(userSignupFacade.completeSignup(
-            org.mockito.ArgumentMatchers.eq("Bearer signup-jwt"),
-            org.mockito.ArgumentMatchers.eq("집중토모"),
-            org.mockito.ArgumentMatchers.eq(true),
-            org.mockito.ArgumentMatchers.eq(true),
-            org.mockito.ArgumentMatchers.eq(true),
-            org.mockito.ArgumentMatchers.isNull()))
+            eq("Bearer signup-jwt"), eq("집중토모"), eq(true), eq(true), eq(true), isNull()))
         .thenReturn(
             new UserSignupFacade.SignupResult(
                 new TokenRefreshResult("access", "refresh", 3600, 604800),
@@ -243,16 +245,16 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                    {
-                      "nickname": "집중토모",
-                      "agreements": {
-                        "age14OrOlder": true,
-                        "termsAgreed": true,
-                        "privacyAgreed": true
-                      }
-                    }
-                    """
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                {
+                                  "nickname": "집중토모",
+                                  "agreements": {
+                                    "age14OrOlder": true,
+                                    "termsAgreed": true,
+                                    "privacyAgreed": true
+                                  }
+                                }
+                                """
+                .getBytes(StandardCharsets.UTF_8));
 
     MockMultipartFile first =
         new MockMultipartFile("file", "first.png", "image/png", new byte[] {1});
@@ -284,16 +286,16 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                    {
-                      "nickname": "집중토모",
-                      "agreements": {
-                        "age14OrOlder": true,
-                        "termsAgreed": true,
-                        "privacyAgreed": true
-                      }
-                    }
-                    """
-                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                                {
+                                  "nickname": "집중토모",
+                                  "agreements": {
+                                    "age14OrOlder": true,
+                                    "termsAgreed": true,
+                                    "privacyAgreed": true
+                                  }
+                                }
+                                """
+                .getBytes(StandardCharsets.UTF_8));
 
     when(userSignupFacade.completeSignup(
             eq("Bearer signup-jwt"), eq("집중토모"), eq(true), eq(true), eq(true), isNull()))
@@ -308,6 +310,189 @@ class UserControllerTest {
         .andExpect(status().is(413))
         .andExpect(jsonPath("$.error.code").value("IMAGE_FILE_TOO_LARGE"))
         .andExpect(jsonPath("$.meta.requestId").exists());
+  }
+
+  @Test
+  @DisplayName("탈퇴 API는 기존 Access Token의 세션과 신규 인가 코드를 전달하고 data를 생략한다")
+  void withdrawsAuthenticatedUser() throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            post(PATH + "/withdrawal")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"authorizationCode":"new-code"}
+                    """));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data").doesNotExist())
+        .andExpect(jsonPath("$.meta.requestId").exists())
+        .andExpect(jsonPath("$.meta.timestamp").isNotEmpty());
+
+    verify(userWithdrawalFacade).withdraw(USER_ID, SESSION_ID, "new-code", null);
+  }
+
+  @Test
+  @DisplayName("회원 탈퇴에는 기존 Access Token 인증이 필요하다")
+  void rejectsUnauthenticatedWithdrawal() throws Exception {
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            post(PATH + "/withdrawal")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"authorizationCode":"new-code"}
+                    """));
+
+    // then
+    result
+        .andExpect(status().isUnauthorized())
+        .andExpect(jsonPath("$.error.code").value("INVALID_ACCESS_TOKEN"));
+
+    verifyNoInteractions(userWithdrawalFacade);
+  }
+
+  @Test
+  @DisplayName("PATCH 프로필의 문자열 Boolean은 400 INVALID_REQUEST로 거부한다")
+  void rejectsCoercedResetValue() throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    MockMultipartFile body =
+        new MockMultipartFile(
+            "request",
+            "",
+            MediaType.APPLICATION_JSON_VALUE,
+            "{\"resetProfileImage\":\"true\"}".getBytes(StandardCharsets.UTF_8));
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            multipart(HttpMethod.PATCH, PATH + "/profile")
+                .file(body)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+
+    verifyNoInteractions(userProfileFacade);
+  }
+
+  @Test
+  @DisplayName("PATCH 프로필에서 닉네임만 전달하면 나머지 필드를 유지하도록 위임한다")
+  void updatesNicknameOnly() throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    MockMultipartFile body =
+        new MockMultipartFile(
+            "request",
+            "",
+            MediaType.APPLICATION_JSON_VALUE,
+            "{\"nickname\":\"NewTomo\"}".getBytes(StandardCharsets.UTF_8));
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            multipart(HttpMethod.PATCH, PATH + "/profile")
+                .file(body)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()));
+
+    // then
+    result
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data").doesNotExist())
+        .andExpect(jsonPath("$.meta.requestId").exists())
+        .andExpect(jsonPath("$.meta.timestamp").isNotEmpty());
+
+    verify(userProfileFacade).updateProfile(USER_ID, "NewTomo", false, null);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{}",
+        "{\"authorizationCode\":null}",
+        "{\"authorizationCode\":\" \"}",
+        "{\"authorizationCode\":\"new-code\",\"codeVerifier\":\" \"}"
+      })
+  @DisplayName("인가 코드 누락·공백 또는 PKCE 공백은 탈퇴 Facade 호출 전에 거부한다")
+  void rejectsInvalidWithdrawalRequest(String body) throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            post(PATH + "/withdrawal")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    verifyNoInteractions(userWithdrawalFacade);
+  }
+
+  @Test
+  @DisplayName("프로필 수정 JSON 파트의 Content-Type이 올바르지 않으면 415 INVALID_REQUEST를 반환한다")
+  void rejectsUnsupportedProfileRequestPartContentType() throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    MockMultipartFile body =
+        new MockMultipartFile(
+            "request",
+            "request.json",
+            MediaType.TEXT_PLAIN_VALUE,
+            "{\"nickname\":\"NewTomo\"}".getBytes(StandardCharsets.UTF_8));
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            multipart(HttpMethod.PATCH, PATH + "/profile")
+                .file(body)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken()));
+
+    // then
+    result
+        .andExpect(status().isUnsupportedMediaType())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.meta.requestId").exists());
+    verifyNoInteractions(userProfileFacade);
+  }
+
+  @Test
+  @DisplayName("탈퇴 요청 Content-Type이 올바르지 않으면 415 INVALID_REQUEST를 반환한다")
+  void rejectsUnsupportedWithdrawalContentType() throws Exception {
+    // given
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            post(PATH + "/withdrawal")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken())
+                .contentType(MediaType.TEXT_PLAIN)
+                .content("{\"authorizationCode\":\"new-code\"}"));
+
+    // then
+    result
+        .andExpect(status().isUnsupportedMediaType())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"))
+        .andExpect(jsonPath("$.meta.requestId").exists());
+    verifyNoInteractions(userWithdrawalFacade);
   }
 
   private String accessToken() {

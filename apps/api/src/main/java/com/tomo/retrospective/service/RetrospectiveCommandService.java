@@ -25,11 +25,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** 집중 회고 작성 및 수정 업무를 수행한다. */
+/** 집중 회고 작성·수정 및 회원 탈퇴에 따른 회고 삭제를 수행한다. */
 @Service
-public class RetrospectiveCommandService {
+public class RetrospectiveCommandService implements RetrospectiveWithdrawalService {
   private static final Logger LOG = LoggerFactory.getLogger(RetrospectiveCommandService.class);
 
   /** 최소 집중도 점수. */
@@ -307,5 +308,24 @@ public class RetrospectiveCommandService {
     }
     String trimmed = text.strip();
     return trimmed.isEmpty() ? null : trimmed;
+  }
+
+  /**
+   * 탈퇴 대상 집중 세션에 연결된 회고와 방해요소를 물리 삭제한다.
+   *
+   * <p>회원 탈퇴 트랜잭션에서 집중 세션 삭제 전에 수행한다. 외래 키 제약에 따라 회고에 연결된 방해요소를 먼저 삭제한 뒤 회고를 삭제한다. 삭제 대상 집중 세션이 없으면
+   * 삭제 쿼리를 실행하지 않는다.
+   *
+   * @param sessionIds 삭제 대상 집중 세션 ID 목록
+   */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void deleteBySessionIds(List<String> sessionIds) {
+    if (sessionIds.isEmpty()) {
+      return;
+    }
+
+    reflectionDistractionRepository.deleteAllBySessionIds(sessionIds);
+    focusReflectionRepository.deleteAllBySessionIds(sessionIds);
   }
 }
