@@ -13,6 +13,8 @@ import static org.mockito.Mockito.when;
 
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.notification.service.NotificationSettingsAccessService;
+import com.tomo.notification.service.NotificationSettingsAccessService.Settings;
 import com.tomo.user.entity.SocialProvider;
 import com.tomo.user.exception.ProfileImageErrorCode;
 import com.tomo.user.exception.UserErrorCode;
@@ -36,6 +38,7 @@ class UserProfileFacadeTest {
   @Mock private SocialIdentityQueryService socialIdentityQueryService;
   @Mock private UserCommandService userCommandService;
   @Mock private ProfileImageService profileImageService;
+  @Mock private NotificationSettingsAccessService notificationSettingsAccessService;
 
   private UserProfileFacade facade;
 
@@ -46,7 +49,8 @@ class UserProfileFacadeTest {
             userProfileQueryService,
             socialIdentityQueryService,
             userCommandService,
-            profileImageService);
+            profileImageService,
+            notificationSettingsAccessService);
   }
 
   @Test
@@ -58,6 +62,8 @@ class UserProfileFacadeTest {
 
     when(socialIdentityQueryService.getProfileDetailsByUserId(USER_ID))
         .thenReturn(new SocialIdentityDetails("test@google.com", SocialProvider.GOOGLE));
+    when(notificationSettingsAccessService.getSettings(USER_ID))
+        .thenReturn(new Settings(true, true));
 
     // when
     UserProfileResult result = facade.getMyProfile(USER_ID);
@@ -65,7 +71,8 @@ class UserProfileFacadeTest {
     // then
     assertThat(result)
         .isEqualTo(
-            new UserProfileResult("집중토모", IMAGE_URL, "test@google.com", SocialProvider.GOOGLE));
+            new UserProfileResult(
+                "집중토모", IMAGE_URL, "test@google.com", SocialProvider.GOOGLE, true, true));
 
     verify(userProfileQueryService).getActiveUserProfile(USER_ID);
     verify(socialIdentityQueryService).getProfileDetailsByUserId(USER_ID);
@@ -80,6 +87,8 @@ class UserProfileFacadeTest {
 
     when(socialIdentityQueryService.getProfileDetailsByUserId(USER_ID))
         .thenReturn(new SocialIdentityDetails(null, SocialProvider.KAKAO));
+    when(notificationSettingsAccessService.getSettings(USER_ID))
+        .thenReturn(new Settings(false, false));
 
     // when
     UserProfileResult result = facade.getMyProfile(USER_ID);

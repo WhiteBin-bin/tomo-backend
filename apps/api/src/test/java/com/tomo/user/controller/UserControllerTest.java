@@ -1,13 +1,19 @@
 package com.tomo.user.controller;
 
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -16,6 +22,7 @@ import com.tomo.common.auth.config.SecurityConfig;
 import com.tomo.common.auth.token.AccessTokenProvider;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
+import com.tomo.notification.service.NotificationSettingsAccessService;
 import com.tomo.user.entity.SocialProvider;
 import com.tomo.user.exception.UserErrorCode;
 import com.tomo.user.service.LoginSessionService;
@@ -65,6 +72,7 @@ class UserControllerTest {
   @MockitoBean private UserProfileFacade userProfileFacade;
   @MockitoBean private UserSignupFacade userSignupFacade;
   @MockitoBean private UserWithdrawalFacade userWithdrawalFacade;
+  @MockitoBean private NotificationSettingsAccessService notificationSettingsAccessService;
 
   @Test
   @DisplayName("유효한 JWT로 본인의 계정 및 프로필을 조회한다")
@@ -74,7 +82,8 @@ class UserControllerTest {
     when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
     when(userProfileFacade.getMyProfile(USER_ID))
         .thenReturn(
-            new UserProfileResult("집중토모", IMAGE_URL, "test@google.com", SocialProvider.GOOGLE));
+            new UserProfileResult(
+                "집중토모", IMAGE_URL, "test@google.com", SocialProvider.GOOGLE, true, true));
 
     // when
     ResultActions result =
@@ -85,9 +94,12 @@ class UserControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.success").value(true))
         .andExpect(jsonPath("$.data.nickname").value("집중토모"))
+        .andExpect(jsonPath("$.data.pushEnabled").value(true))
+        .andExpect(jsonPath("$.data.pushRegistrationVersion").value(nullValue()))
         .andExpect(jsonPath("$.data.profileImageUrl").value(IMAGE_URL))
         .andExpect(jsonPath("$.data.email").value("test@google.com"))
         .andExpect(jsonPath("$.data.provider").value("GOOGLE"))
+        .andExpect(jsonPath("$.data.notificationEnabled").value(true))
         .andExpect(jsonPath("$.meta.requestId").exists())
         .andExpect(jsonPath("$.meta.timestamp").isNotEmpty())
         .andExpect(jsonPath("$.data.providerSubject").doesNotExist())
@@ -104,7 +116,8 @@ class UserControllerTest {
     String token = accessToken();
     when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
     when(userProfileFacade.getMyProfile(USER_ID))
-        .thenReturn(new UserProfileResult("집중토모", IMAGE_URL, null, SocialProvider.KAKAO));
+        .thenReturn(
+            new UserProfileResult("집중토모", IMAGE_URL, null, SocialProvider.KAKAO, false, false));
 
     // when
     ResultActions result =
@@ -213,8 +226,8 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                            {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
-                            """
+                                    {"nickname":"집중토모","agreements":{"age14OrOlder":true,"termsAgreed":true,"privacyAgreed":true}}
+                                    """
                 .getBytes(StandardCharsets.UTF_8));
     when(userSignupFacade.completeSignup(
             eq("Bearer signup-jwt"), eq("집중토모"), eq(true), eq(true), eq(true), isNull()))
@@ -245,15 +258,15 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                                {
-                                  "nickname": "집중토모",
-                                  "agreements": {
-                                    "age14OrOlder": true,
-                                    "termsAgreed": true,
-                                    "privacyAgreed": true
-                                  }
-                                }
-                                """
+                                        {
+                                          "nickname": "집중토모",
+                                          "agreements": {
+                                            "age14OrOlder": true,
+                                            "termsAgreed": true,
+                                            "privacyAgreed": true
+                                          }
+                                        }
+                                        """
                 .getBytes(StandardCharsets.UTF_8));
 
     MockMultipartFile first =
@@ -286,15 +299,15 @@ class UserControllerTest {
             "request.json",
             MediaType.APPLICATION_JSON_VALUE,
             """
-                                {
-                                  "nickname": "집중토모",
-                                  "agreements": {
-                                    "age14OrOlder": true,
-                                    "termsAgreed": true,
-                                    "privacyAgreed": true
-                                  }
-                                }
-                                """
+                                        {
+                                          "nickname": "집중토모",
+                                          "agreements": {
+                                            "age14OrOlder": true,
+                                            "termsAgreed": true,
+                                            "privacyAgreed": true
+                                          }
+                                        }
+                                        """
                 .getBytes(StandardCharsets.UTF_8));
 
     when(userSignupFacade.completeSignup(
@@ -326,8 +339,8 @@ class UserControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"authorizationCode":"new-code"}
-                    """));
+                                    {"authorizationCode":"new-code"}
+                                    """));
 
     // then
     result
@@ -350,8 +363,8 @@ class UserControllerTest {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """
-                    {"authorizationCode":"new-code"}
-                    """));
+                                    {"authorizationCode":"new-code"}
+                                    """));
 
     // then
     result
@@ -506,5 +519,230 @@ class UserControllerTest {
       return new AccessTokenProvider(
           Jwts.SIG.HS256.key().build(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
+  }
+
+  @Test
+  @DisplayName("유효한 JWT와 Boolean으로 To-do 알림 수신 설정을 변경한다")
+  void updatesNotificationSettings() throws Exception {
+    // given
+    String token = accessToken();
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            patch(PATH + "/notification-settings")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"notificationEnabled\":false}"));
+
+    // then
+    result.andExpect(status().isOk()).andExpect(jsonPath("$.success").value(true));
+    verify(notificationSettingsAccessService).updateSettings(USER_ID, false, null);
+  }
+
+  @Test
+  @DisplayName("수신 설정의 동시 요청 충돌은 공통 409 응답을 반환한다")
+  void returnsSettingsConflict() throws Exception {
+    // given
+    String token = accessToken();
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    doThrow(new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT))
+        .when(notificationSettingsAccessService)
+        .updateSettings(USER_ID, false, null);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            patch(PATH + "/notification-settings")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"notificationEnabled\":false}"));
+
+    // then
+    result
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("CONCURRENT_REQUEST_CONFLICT"));
+  }
+
+  @Test
+  @DisplayName("수신 설정의 문자열·숫자·누락·중복 Boolean을 400으로 거부한다")
+  void rejectsInvalidNotificationSettings() throws Exception {
+    // given
+    String token = accessToken();
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    String[] invalid = {
+      "{}",
+      "{\"notificationEnabled\":null}",
+      "{\"pushEnabled\":null}",
+      "{\"pushEnabled\":1}",
+      "{\"pushEnabled\":\"true\"}",
+      "{\"notificationEnabled\":1}",
+      "{\"notificationEnabled\":\"true\"}",
+      "{\"notificationEnabled\":true,\"notificationEnabled\":false}",
+      "null",
+      "[]",
+      "{\"systemEnabled\":false}",
+      "{\"notificationEnabled\":true} {}",
+      "{\"pushEnabled\":false} true",
+      "{\"notificationEnabled\":true} junk"
+    };
+
+    for (String body : invalid) {
+      // when
+      ResultActions result =
+          mockMvc.perform(
+              patch(PATH + "/notification-settings")
+                  .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(body));
+
+      // then
+      result
+          .andExpect(status().isBadRequest())
+          .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    }
+    verifyNoInteractions(notificationSettingsAccessService);
+  }
+
+  @Test
+  @DisplayName("계정 푸시 설정만 전달하면 기존 To-do 설정은 변경하지 않는다")
+  void updatesPushSettingOnly() throws Exception {
+    // given
+    String token = accessToken();
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            patch(PATH + "/notification-settings")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"pushEnabled\":true}"));
+
+    // then
+    result.andExpect(status().isOk());
+    verify(notificationSettingsAccessService).updateSettings(USER_ID, null, true);
+  }
+
+  @Test
+  @DisplayName("JWT에서 확인한 세션에 FID를 등록하고 서버 버전을 반환한다")
+  void registersPushInstallation() throws Exception {
+    // given
+    String token = accessToken();
+    String fid = "c123456789012345678901";
+    String version = "2026-12-05T14:30Z";
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    when(loginSessionService.updatePushRegistration(USER_ID, SESSION_ID, fid, null))
+        .thenReturn(version);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            patch(PATH + "/push-registration")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"fid\":\"" + fid + "\",\"expectedVersion\":null}"));
+
+    // then
+    result.andExpect(status().isOk()).andExpect(jsonPath("$.data.version").value(version));
+    verify(loginSessionService).updatePushRegistration(USER_ID, SESSION_ID, fid, null);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{}",
+        "{\"fid\":null}",
+        "{\"fid\":1,\"expectedVersion\":null}",
+        "{\"fid\":null,\"expectedVersion\":false}",
+        "{\"fid\":null,\"fid\":null,\"expectedVersion\":null}",
+        "{\"fid\":null,\"expectedVersion\":null,\"userId\":\"other\"}",
+        "null",
+        "[]",
+        "{\"fid\":null,\"expectedVersion\":null} {}",
+        "{\"fid\":null,\"expectedVersion\":null} true",
+        "{\"fid\":null,\"expectedVersion\":null} junk"
+      })
+  @DisplayName("등록 요청의 필수 필드 누락·중복·형식 오류·임의 소유자 전달을 거부한다")
+  void rejectsInvalidPushRegistration(String body) throws Exception {
+    // given
+    String token = accessToken();
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            patch(PATH + "/push-registration")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+
+    // then
+    result
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
+    verify(loginSessionService, never())
+        .updatePushRegistration(
+            anyString(), anyLong(),
+            nullable(String.class), nullable(String.class));
+  }
+
+  @Test
+  @DisplayName("인증 없이 등록을 변경할 수 없다")
+  void rejectsUnauthenticatedPushRegistration() throws Exception {
+    // when & then
+    mockMvc
+        .perform(
+            patch(PATH + "/push-registration")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"fid\":null,\"expectedVersion\":null}"))
+        .andExpect(status().isUnauthorized());
+    verifyNoInteractions(loginSessionService);
+  }
+
+  @Test
+  @DisplayName("최신 버전과 다른 등록 해제 요청은 기존 공통 409 오류를 반환한다")
+  void rejectsStalePushRegistration() throws Exception {
+    // given
+    String token = accessToken();
+    String version = "2026-12-05T14:30Z";
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+    when(loginSessionService.updatePushRegistration(USER_ID, SESSION_ID, null, version))
+        .thenThrow(new BusinessException(CommonErrorCode.CONCURRENT_REQUEST_CONFLICT));
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            patch(PATH + "/push-registration")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"fid\":null,\"expectedVersion\":\"" + version + "\"}"));
+
+    // then
+    result
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.error.code").value("CONCURRENT_REQUEST_CONFLICT"));
+  }
+
+  @Test
+  @DisplayName("지원하지 않는 Content-Type의 푸시 등록은 415로 거부한다")
+  void rejectsUnsupportedPushRegistrationContentType() throws Exception {
+    // given
+    String token = accessToken();
+    when(loginSessionService.isValidAccessSession(USER_ID, SESSION_ID)).thenReturn(true);
+
+    // when
+    ResultActions result =
+        mockMvc.perform(
+            patch(PATH + "/push-registration")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                .contentType(MediaType.TEXT_PLAIN)
+                .content("{\"fid\":null,\"expectedVersion\":null}"));
+
+    // then
+    result
+        .andExpect(status().isUnsupportedMediaType())
+        .andExpect(jsonPath("$.error.code").value("INVALID_REQUEST"));
   }
 }

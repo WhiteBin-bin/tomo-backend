@@ -5,6 +5,7 @@ import com.tomo.common.auth.exception.AuthErrorCode;
 import com.tomo.common.exception.BusinessException;
 import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.focus.service.FocusWithdrawalService;
+import com.tomo.notification.service.NotificationWithdrawalService;
 import com.tomo.retrospective.service.RetrospectiveWithdrawalService;
 import com.tomo.todo.service.TodoWithdrawalService;
 import com.tomo.user.entity.SocialProvider;
@@ -32,6 +33,7 @@ public class UserWithdrawalFacade {
   private final LoginSessionFacade loginSessionFacade;
   private final RetrospectiveWithdrawalService retrospectiveWithdrawalService;
   private final FocusWithdrawalService focusWithdrawalService;
+  private final NotificationWithdrawalService notificationWithdrawalService;
   private final TodoWithdrawalService todoWithdrawalService;
   private final CategoryWithdrawalService categoryWithdrawalService;
   private final RedissonClient redissonClient;
@@ -47,6 +49,7 @@ public class UserWithdrawalFacade {
    * @param loginSessionFacade 커밋 후 기존 Redis 폐기 로직
    * @param retrospectiveWithdrawalService 집중 회고 삭제 계약
    * @param focusWithdrawalService 집중 세션 삭제 계약
+   * @param notificationWithdrawalService 알림·설정 삭제 계약
    * @param todoWithdrawalService To-do 삭제 계약
    * @param categoryWithdrawalService 공부 카테고리 삭제 계약
    * @param redissonClient 중복 탈퇴 요청 제어
@@ -63,6 +66,7 @@ public class UserWithdrawalFacade {
       LoginSessionFacade loginSessionFacade,
       RetrospectiveWithdrawalService retrospectiveWithdrawalService,
       FocusWithdrawalService focusWithdrawalService,
+      NotificationWithdrawalService notificationWithdrawalService,
       TodoWithdrawalService todoWithdrawalService,
       CategoryWithdrawalService categoryWithdrawalService,
       RedissonClient redissonClient,
@@ -74,6 +78,7 @@ public class UserWithdrawalFacade {
     this.loginSessionFacade = loginSessionFacade;
     this.retrospectiveWithdrawalService = retrospectiveWithdrawalService;
     this.focusWithdrawalService = focusWithdrawalService;
+    this.notificationWithdrawalService = notificationWithdrawalService;
     this.todoWithdrawalService = todoWithdrawalService;
     this.categoryWithdrawalService = categoryWithdrawalService;
     this.redissonClient = redissonClient;
@@ -163,6 +168,16 @@ public class UserWithdrawalFacade {
     }
   }
 
+  /**
+   * 탈퇴 트랜잭션에서 세션을 무효화하고 FK 제약에 맞춰 회원 관련 데이터를 삭제한다.
+   *
+   * <p>To-do를 참조하는 알림과 집중 관련 데이터를 먼저 삭제한 뒤 To-do를 삭제한다.
+   *
+   * @param userId 탈퇴 회원 ID
+   * @param sessionId 현재 로그인 세션 ID
+   * @param identity 본인 확인에 사용한 소셜 인증 정보
+   * @return 커밋 이후 후속 처리에 필요한 탈퇴 전 식별자와 삭제 세션 정보
+   */
   private WithdrawalResult withdrawInTransaction(
       String userId, long sessionId, UserCommandService.WithdrawalIdentity identity) {
     String previousPublicId = userCommandService.prepareWithdrawal(userId, identity);
@@ -173,6 +188,8 @@ public class UserWithdrawalFacade {
     // 집중 세션의 하위 기록과 세션을 삭제한 뒤 To-do를 삭제한다.
     retrospectiveWithdrawalService.deleteBySessionIds(sessionIds);
     focusWithdrawalService.deleteAllByUserId(userId);
+    // 알림은 To-do의 복합 FK를 참조하므로 To-do보다 먼저 삭제한다.
+    notificationWithdrawalService.deleteAllByUserId(userId);
     todoWithdrawalService.deleteAllByUserId(userId);
     categoryWithdrawalService.deleteAllByUserId(userId);
     socialAccountService.removeForWithdrawal(userId);

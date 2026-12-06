@@ -33,6 +33,12 @@ import com.tomo.focus.service.FocusQueryService;
 import com.tomo.focus.service.FocusSessionOutboxPublisher;
 import com.tomo.focus.service.command.StartFocusSessionCommand;
 import com.tomo.integration.redis.RedisStringClient;
+import com.tomo.notification.entity.NotificationSettings;
+import com.tomo.notification.repository.NotificationSettingsRepository;
+import com.tomo.notification.service.NotificationFacade;
+import com.tomo.notification.service.NotificationService;
+import com.tomo.notification.service.NotificationSettingsService;
+import com.tomo.notification.service.NotificationWithdrawalService;
 import com.tomo.retrospective.entity.FocusDistractionCode;
 import com.tomo.retrospective.repository.FocusReflectionRepository;
 import com.tomo.retrospective.repository.ReflectionDistractionRepository;
@@ -117,6 +123,9 @@ import org.testcontainers.utility.DockerImageName;
   LoginSessionService.class,
   UserCommandService.class,
   UserProfileFacade.class,
+  NotificationFacade.class,
+  NotificationService.class,
+  NotificationSettingsService.class,
   UserProfileQueryService.class,
   SocialIdentityQueryService.class,
   SocialAccountService.class,
@@ -156,6 +165,8 @@ class LoginSessionConcurrencyIntegrationTest {
   @Autowired private UserCommandService userCommandService;
   @Autowired private SocialAccountService socialAccountService;
   @Autowired private UserProfileFacade userProfileFacade;
+  @Autowired private NotificationSettingsRepository notificationSettingsRepository;
+  @Autowired private NotificationWithdrawalService notificationWithdrawalService;
   @Autowired private CategoryCommandService categoryCommandService;
   @Autowired private CategoryRepository categoryRepository;
   @Autowired private TodoCommandService todoCommandService;
@@ -186,7 +197,6 @@ class LoginSessionConcurrencyIntegrationTest {
   private String initialRefreshToken;
   private String createdFocusId;
   private final AtomicLong additionalSessionId = new AtomicLong();
-  ;
 
   @BeforeAll
   static void initializeRedis() {
@@ -246,6 +256,7 @@ class LoginSessionConcurrencyIntegrationTest {
                 .executeUpdate());
 
     LocalDateTime issuedAt = LocalDateTime.ofInstant(now, ZoneOffset.UTC);
+    notificationSettingsRepository.saveAndFlush(new NotificationSettings(userId, "1", issuedAt));
     LocalDateTime expiresAt = issuedAt.plusDays(2);
     LoginSession session =
         loginSessionRepository.saveAndFlush(new LoginSession(userId, issuedAt, expiresAt));
@@ -272,6 +283,7 @@ class LoginSessionConcurrencyIntegrationTest {
             if (createdFocusId != null && !sessionIds.contains(createdFocusId)) {
               outboxRepository.deleteAllBySessionIds(List.of(createdFocusId));
             }
+            notificationWithdrawalService.deleteAllByUserId(userId);
             todoRepository.deleteAllByUserId(userId);
             categoryRepository.deleteAllByUserId(userId);
             socialIdentityRepository.deleteAllByUserId(userId);
@@ -733,6 +745,7 @@ class LoginSessionConcurrencyIntegrationTest {
         facade,
         retrospectiveCommandService,
         focusCommandService,
+        notificationWithdrawalService,
         todoCommandService,
         categoryDeletion,
         lockClient,
@@ -776,7 +789,8 @@ class LoginSessionConcurrencyIntegrationTest {
     Category category = categoryRepository.saveAndFlush(new Category(userId, "전공"));
     Todo todo =
         todoRepository.saveAndFlush(
-            new Todo(userId, "학습", "전공", TodoPriority.HIGH, now.toLocalDate(), 60, null, now));
+            new Todo(
+                userId, "학습", "전공", TodoPriority.HIGH, now.toLocalDate(), 60, null, null, now));
     String focusId = prepareStoppedFocus(todo.getId());
     long roundId =
         focusRoundRepository.findAllBySessionIdOrderByRoundNoAsc(focusId).getFirst().getId();
@@ -847,6 +861,51 @@ class LoginSessionConcurrencyIntegrationTest {
     @Bean
     ObjectMapper objectMapper() {
       return new ObjectMapper();
+    }
+  }
+
+  @Test
+  @DisplayName("푸시 등록과 로그아웃이 경합하더라도 삭제된 로그인 세션이나 등록이 되살아나지 않는다")
+  void doesNotRestorePushRegistrationAfterLogout() throws Exception {
+    // given
+    String fid = "c123456789012345678901";
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+    CountDownLatch start = new CountDownLatch(1);
+    try {
+      Future<String> registration =
+          executor.submit(
+              () -> {
+                start.await();
+                try {
+                  sessionService.updatePushRegistration(userId, sessionId, fid, null);
+                  return "REGISTERED";
+                } catch (BusinessException exception) {
+                  if (exception.getErrorCode() != AuthErrorCode.INVALID_ACCESS_TOKEN) {
+                    throw exception;
+                  }
+                  return "REJECTED";
+                }
+              });
+      Future<?> logout =
+          executor.submit(
+              () -> {
+                start.await();
+                facade.logout(userId, sessionId);
+                return null;
+              });
+
+      // when
+      start.countDown();
+      String result = registration.get(20, TimeUnit.SECONDS);
+      logout.get(20, TimeUnit.SECONDS);
+
+      // then
+      assertThat(result).isIn("REGISTERED", "REJECTED");
+      assertThat(loginSessionRepository.findById(sessionId)).isEmpty();
+      assertThat(loginSessionRepository.findByPushFid(fid)).isEmpty();
+      assertThat(sessionService.findActiveRegistrations(userId)).isEmpty();
+    } finally {
+      executor.shutdownNow();
     }
   }
 }
