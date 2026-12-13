@@ -1,5 +1,6 @@
 package com.tomo.retrospective.dto.request;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.tomo.retrospective.entity.FocusDistractionCode;
 import com.tomo.retrospective.service.command.CreateFocusReflectionCommand;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -29,6 +30,7 @@ public record FocusReflectionCreateRequest(
         @NotNull
         @Min(1)
         @Max(5)
+        @JsonDeserialize(using = StrictIntegerDeserializer.class)
         Integer focusScore,
     @Schema(
             description =
@@ -43,6 +45,7 @@ public record FocusReflectionCreateRequest(
                 """,
             example = "[\"SMARTPHONE_SNS\", \"FATIGUE\"]",
             requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+        @JsonDeserialize(contentUsing = StrictFocusDistractionCodeDeserializer.class)
         List<@NotNull FocusDistractionCode> distractions,
     @Schema(
             description = "기타 방해요소",
