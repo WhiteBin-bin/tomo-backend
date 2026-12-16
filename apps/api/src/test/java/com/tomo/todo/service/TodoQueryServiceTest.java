@@ -11,6 +11,7 @@ import com.tomo.common.exception.CommonErrorCode;
 import com.tomo.todo.entity.Todo;
 import com.tomo.todo.entity.TodoPriority;
 import com.tomo.todo.exception.TodoErrorCode;
+import com.tomo.todo.repository.TodoCategoryCountProjection;
 import com.tomo.todo.repository.TodoRepository;
 import com.tomo.todo.service.model.TodoCalendarItemResult;
 import com.tomo.todo.service.model.TodoDetailResult;
@@ -380,6 +381,59 @@ class TodoQueryServiceTest {
 
     // then
     assertThat(titles).isEmpty();
+    verifyNoInteractions(todoRepository);
+  }
+
+  @Test
+  @DisplayName("카테고리별 미삭제 To-do 개수 집계는 대소문자·악센트를 구분하지 않는 콜레이션 기준으로 요청 카테고리 이름에 매핑한다")
+  void countsActiveTodosByCategoryName() {
+    // given
+    TodoCategoryCountProjection majorCount =
+        new TodoCategoryCountProjection() {
+          @Override
+          public String getCategoryName() {
+            return "전공";
+          }
+
+          @Override
+          public long getTodoCount() {
+            return 4L;
+          }
+        };
+    TodoCategoryCountProjection englishCount =
+        new TodoCategoryCountProjection() {
+          @Override
+          public String getCategoryName() {
+            return "éng";
+          }
+
+          @Override
+          public long getTodoCount() {
+            return 2L;
+          }
+        };
+    when(todoRepository.countActiveTodosByCategoryName(USER_ID))
+        .thenReturn(List.of(majorCount, englishCount));
+
+    // when
+    Map<String, Long> result =
+        service.countActiveTodosByCategoryName(USER_ID, List.of("전공", "Eng", "교양"));
+
+    // then
+    assertThat(result).containsExactlyInAnyOrderEntriesOf(Map.of("전공", 4L, "Eng", 2L));
+  }
+
+  @Test
+  @DisplayName("카테고리별 미삭제 To-do 개수 집계에서 사용자 ID 또는 카테고리 목록이 비어 있으면 저장소 조회 없이 빈 맵을 반환한다")
+  void returnsEmptyMapWhenUserIdIsBlankForCategoryCounts() {
+    // when
+    Map<String, Long> blankUserResult = service.countActiveTodosByCategoryName(" ", List.of("전공"));
+    Map<String, Long> emptyCategoriesResult =
+        service.countActiveTodosByCategoryName(USER_ID, List.of());
+
+    // then
+    assertThat(blankUserResult).isEmpty();
+    assertThat(emptyCategoriesResult).isEmpty();
     verifyNoInteractions(todoRepository);
   }
 }
