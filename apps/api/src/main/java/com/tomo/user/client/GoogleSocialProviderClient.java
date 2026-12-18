@@ -112,6 +112,11 @@ public class GoogleSocialProviderClient implements SocialProviderClient {
       throw new BusinessException(CommonErrorCode.INTERNAL_SERVER_ERROR);
     }
 
-    return new Identity(sub.asText());
+    JsonNode verified = profile.path("email_verified");
+    return Identity.fromEmailClaim(
+        sub.asText(),
+        profile.path("email"),
+        verified.isBoolean() && verified.booleanValue(),
+        verified.isBoolean() && !verified.booleanValue());
   }
 }
