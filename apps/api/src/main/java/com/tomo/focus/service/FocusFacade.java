@@ -182,7 +182,11 @@ public class FocusFacade {
             .toList();
 
     return new FocusSessionListResult(
-        items, summaryPage.page(), summaryPage.size(), summaryPage.totalElements());
+        items,
+        summaryPage.page(),
+        summaryPage.size(),
+        summaryPage.totalElements(),
+        summaryPage.completedCount());
   }
 
   /**
@@ -219,6 +223,7 @@ public class FocusFacade {
         summary.totalBreakMinutes(),
         summary.todoId(),
         todoTitle,
+        summary.recordId(),
         summary.startedAt(),
         summary.endedAt());
   }

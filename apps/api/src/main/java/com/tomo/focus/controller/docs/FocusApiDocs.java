@@ -236,7 +236,8 @@ public interface FocusApiDocs {
           - `totalFocusMinutes`는 연장 집중을 포함한 닫힌 `FOCUS` 시간 구간의 합계를 분 단위로 내림 계산하며 `BREAK`와 `PAUSE`는 제외합니다.
 
           ### 응답 및 프론트 연동
-          - HTTP 200 응답의 `data`에 `session` 배열, `page`, `size`, `totalElements`가 포함되며 조회 결과가 없으면 빈 배열과 `totalElements: 0`을 반환합니다.
+          - HTTP 200 응답의 `data`에 `session` 배열, `page`, `size`, `totalElements`, `completedCount`가 포함되며 조회 결과가 없으면 빈 배열과 `totalElements: 0`, `completedCount: 0`을 반환합니다.
+          - `totalElements`는 조회 조건 내 `COMPLETED`·`STOPPED` 전체 종료 세션 수이며, `completedCount`는 페이지 크기와 무관하게 조회 조건 내 `COMPLETED` 상태 세션만 집계한 총 개수입니다.
           - `todoTitle`은 연결된 To-do의 제목을 반환하고 세션 종료 후 삭제된 To-do도 당시 제목을 유지하며 연결된 To-do가 없으면 `null`입니다.
           - `recordId`는 세션에 작성된 집중 회고 ID로 미작성 시 `null`이며 회고가 존재하면 한 줄 회고(`reflection`)가 비어 있어도 `recordId`를 반환합니다.
           - `reflection`은 세션에 작성된 한 줄 회고 내용이며 미작성 시 `null`입니다.
@@ -282,7 +283,8 @@ public interface FocusApiDocs {
                               ],
                               "page": 0,
                               "size": 20,
-                              "totalElements": 1
+                              "totalElements": 1,
+                              "completedCount": 1
                             },
                             "meta": {
                               "requestId": "req_01J9ABCDEF",
@@ -300,7 +302,8 @@ public interface FocusApiDocs {
                               "session": [],
                               "page": 0,
                               "size": 20,
-                              "totalElements": 0
+                              "totalElements": 0,
+                              "completedCount": 0
                             },
                             "meta": {
                               "requestId": "req_01J9ABCDEF",
@@ -430,6 +433,7 @@ public interface FocusApiDocs {
 
           ### 응답 및 프론트 연동
           - `todoId`와 `todoTitle`은 연결된 To-do 정보를 반환하고 Soft Delete된 To-do도 삭제 이전 ID·제목을 유지하며 연결된 To-do가 없으면 모두 `null`을 반환합니다.
+          - `recordId`는 세션에 작성된 집중 회고 ID를 반환하며 회고가 아직 작성되지 않았으면 `null`을 반환합니다.
           - `endedAt`은 세션이 `COMPLETED` 또는 `STOPPED` 상태로 최종 전환된 시각(`focus_sessions.updated_at`)을 반환하며 날짜·시간은 UTC 기준 ISO 8601 형식입니다.
 
           ### 오류 코드
@@ -468,6 +472,7 @@ public interface FocusApiDocs {
                                 "totalBreakMinutes": 15,
                                 "todoId": 12,
                                 "todoTitle": "API 명세서 작성",
+                                "recordId": 1,
                                 "startedAt": "2026-10-06T01:00:00Z",
                                 "endedAt": "2026-10-06T03:05:00Z"
                               },

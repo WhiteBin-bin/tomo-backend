@@ -268,7 +268,8 @@ class FocusControllerTest {
                         OffsetDateTime.parse("2026-10-12T01:30:00Z"))),
                 0,
                 20,
-                2));
+                2,
+                1));
 
     // when
     ResultActions result =
@@ -307,6 +308,7 @@ class FocusControllerTest {
         .andExpect(jsonPath("$.data.page").value(0))
         .andExpect(jsonPath("$.data.size").value(20))
         .andExpect(jsonPath("$.data.totalElements").value(2))
+        .andExpect(jsonPath("$.data.completedCount").value(1))
         .andExpect(jsonPath("$.meta.requestId").exists())
         .andExpect(jsonPath("$.meta.timestamp").isNotEmpty());
     verify(focusFacade).getSessionList(expectedQuery);
@@ -339,6 +341,7 @@ class FocusControllerTest {
                         OffsetDateTime.parse("2026-10-13T02:25:00Z"))),
                 0,
                 10,
+                1,
                 1));
 
     // when
@@ -368,7 +371,7 @@ class FocusControllerTest {
         new FocusSessionListQuery(USER_ID, FocusSessionPeriod.DAY, null, null, null);
     when(loginSessionService.isValidAccessSession(USER_ID, LOGIN_SESSION_ID)).thenReturn(true);
     when(focusFacade.getSessionList(expectedQuery))
-        .thenReturn(new FocusSessionListResult(List.of(), 0, 20, 0));
+        .thenReturn(new FocusSessionListResult(List.of(), 0, 20, 0, 0));
 
     // when
     ResultActions result =
@@ -385,7 +388,8 @@ class FocusControllerTest {
         .andExpect(jsonPath("$.data.session.length()").value(0))
         .andExpect(jsonPath("$.data.page").value(0))
         .andExpect(jsonPath("$.data.size").value(20))
-        .andExpect(jsonPath("$.data.totalElements").value(0));
+        .andExpect(jsonPath("$.data.totalElements").value(0))
+        .andExpect(jsonPath("$.data.completedCount").value(0));
     verify(focusFacade).getSessionList(expectedQuery);
   }
 
@@ -471,6 +475,7 @@ class FocusControllerTest {
                 15,
                 12L,
                 "API 명세서 작성",
+                1L,
                 OffsetDateTime.parse("2026-10-06T01:00:00Z"),
                 OffsetDateTime.parse("2026-10-06T03:05:00Z")));
 
@@ -495,6 +500,7 @@ class FocusControllerTest {
         .andExpect(jsonPath("$.data.totalBreakMinutes").value(15))
         .andExpect(jsonPath("$.data.todoId").value(12))
         .andExpect(jsonPath("$.data.todoTitle").value("API 명세서 작성"))
+        .andExpect(jsonPath("$.data.recordId").value(1))
         .andExpect(jsonPath("$.data.startedAt").value("2026-10-06T01:00:00Z"))
         .andExpect(jsonPath("$.data.endedAt").value("2026-10-06T03:05:00Z"))
         .andExpect(jsonPath("$.meta.requestId").exists())
@@ -522,6 +528,7 @@ class FocusControllerTest {
                 0,
                 null,
                 null,
+                null,
                 OffsetDateTime.parse("2026-10-06T01:00:00Z"),
                 OffsetDateTime.parse("2026-10-06T01:12:00Z")));
 
@@ -538,7 +545,9 @@ class FocusControllerTest {
         .andExpect(jsonPath("$.data", hasKey("todoId")))
         .andExpect(jsonPath("$.data.todoId").value(nullValue()))
         .andExpect(jsonPath("$.data", hasKey("todoTitle")))
-        .andExpect(jsonPath("$.data.todoTitle").value(nullValue()));
+        .andExpect(jsonPath("$.data.todoTitle").value(nullValue()))
+        .andExpect(jsonPath("$.data", hasKey("recordId")))
+        .andExpect(jsonPath("$.data.recordId").value(nullValue()));
   }
 
   @Test

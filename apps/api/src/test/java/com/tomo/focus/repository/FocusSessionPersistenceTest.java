@@ -554,6 +554,7 @@ class FocusSessionPersistenceTest {
 
     // then
     assertThat(page0.totalElements()).isEqualTo(2);
+    assertThat(page0.completedCount()).isEqualTo(1);
     assertThat(page0.items()).hasSize(1);
     FocusSessionSummaryItem first = page0.items().get(0);
     assertThat(first.sessionId()).isEqualTo("session_list_newest");
@@ -565,6 +566,7 @@ class FocusSessionPersistenceTest {
     assertThat(first.totalFocusMinutes()).isEqualTo(60);
     assertThat(first.todoId()).isEqualTo(activeTodo.getId());
     assertThat(byTodoAllTime.totalElements()).isEqualTo(1);
+    assertThat(byTodoAllTime.completedCount()).isEqualTo(1);
     assertThat(byTodoAllTime.items()).hasSize(1);
     assertThat(byTodoAllTime.items().get(0).sessionId()).isEqualTo("session_list_newest");
     assertThat(byTodoAllTime.items().get(0).currentCount()).isEqualTo(2);
@@ -575,6 +577,7 @@ class FocusSessionPersistenceTest {
         .isEqualTo(OffsetDateTime.of(newestStart.plusMinutes(70), ZoneOffset.UTC));
 
     assertThat(page1.totalElements()).isEqualTo(2);
+    assertThat(page1.completedCount()).isEqualTo(1);
     assertThat(page1.items()).hasSize(1);
     FocusSessionSummaryItem second = page1.items().get(0);
     assertThat(second.sessionId()).isEqualTo("session_list_older");
@@ -655,6 +658,8 @@ class FocusSessionPersistenceTest {
         FocusIntervalKind.PAUSE,
         startedAt.plusMinutes(40),
         startedAt.plusMinutes(45));
+    Long expectedRecordId =
+        persistReflection("session_detail_stopped", "중단 회고", startedAt.plusMinutes(50));
 
     entityManager.persist(
         new FocusSession(
@@ -687,6 +692,7 @@ class FocusSessionPersistenceTest {
     assertThat(detail.totalPausedMinutes()).isEqualTo(5);
     assertThat(detail.totalBreakMinutes()).isEqualTo(5);
     assertThat(detail.todoId()).isEqualTo(todo.getId());
+    assertThat(detail.recordId()).isEqualTo(expectedRecordId);
     assertThat(detail.startedAt()).isEqualTo(OffsetDateTime.of(startedAt, ZoneOffset.UTC));
     assertThat(detail.endedAt()).isEqualTo(OffsetDateTime.of(stoppedAt, ZoneOffset.UTC));
     assertThat(activeThrown)
@@ -782,7 +788,7 @@ class FocusSessionPersistenceTest {
     }
   }
 
-  private void persistReflection(String sessionId, String note, LocalDateTime createdAt) {
+  private Long persistReflection(String sessionId, String note, LocalDateTime createdAt) {
     entityManager
         .createNativeQuery(
             "INSERT INTO focus_reflections (session_id, note, focus_score, created_at, updated_at) "
@@ -792,6 +798,14 @@ class FocusSessionPersistenceTest {
         .setParameter("createdAt", createdAt)
         .setParameter("updatedAt", createdAt)
         .executeUpdate();
+    Number recordId =
+        (Number)
+            entityManager
+                .createNativeQuery(
+                    "SELECT focus_reflections_id FROM focus_reflections WHERE session_id = :sessionId")
+                .setParameter("sessionId", sessionId)
+                .getSingleResult();
+    return recordId.longValue();
   }
 
   private User persistActiveUser(LocalDateTime createdAt) {

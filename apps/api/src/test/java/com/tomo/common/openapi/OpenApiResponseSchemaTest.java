@@ -300,6 +300,13 @@ class OpenApiResponseSchemaTest {
                   .path("schema");
           assertThat(list200Schema.path("$ref").asText())
               .isEqualTo("#/components/schemas/CommonResponseFocusSessionListResponse");
+          JsonNode listResponseProperties =
+              spec.path("components")
+                  .path("schemas")
+                  .path("FocusSessionListResponse")
+                  .path("properties");
+          assertThat(listResponseProperties.has("totalElements")).isTrue();
+          assertThat(listResponseProperties.has("completedCount")).isTrue();
           JsonNode listItemProperties =
               spec.path("components")
                   .path("schemas")
@@ -345,6 +352,7 @@ class OpenApiResponseSchemaTest {
           assertThat(detailProperties.has("totalBreakMinutes")).isTrue();
           assertThat(detailProperties.has("todoId")).isTrue();
           assertThat(detailProperties.has("todoTitle")).isTrue();
+          assertThat(detailProperties.has("recordId")).isTrue();
           assertThat(detailProperties.has("startedAt")).isTrue();
           assertThat(detailProperties.has("endedAt")).isTrue();
         });

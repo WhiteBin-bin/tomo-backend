@@ -1947,6 +1947,8 @@ class FocusTimerQaIntegrationTest {
     // then
     JsonNode data =
         objectMapper.readTree(detailResult.getResponse().getContentAsString()).path("data");
+    assertThat(data.has("recordId")).isTrue();
+    assertThat(data.path("recordId").isNull()).isTrue();
     assertThat(Instant.parse(data.path("endedAt").asText()).toEpochMilli())
         .isEqualTo(toEpochMillis(sessionBeforeRead.get("updated_at")));
     assertThat(fetchSessionRow(sessionIdA)).isEqualTo(sessionBeforeRead);
@@ -2340,6 +2342,7 @@ class FocusTimerQaIntegrationTest {
             .andExpect(jsonPath("$.data.page").value(0))
             .andExpect(jsonPath("$.data.size").value(2))
             .andExpect(jsonPath("$.data.totalElements").value(3))
+            .andExpect(jsonPath("$.data.completedCount").value(2))
             .andExpect(jsonPath("$.data.session.length()").value(2))
             .andExpect(jsonPath("$.data.session[0].sessionId").value(latestIdA))
             .andExpect(jsonPath("$.data.session[0].status").value("COMPLETED"))
@@ -2367,6 +2370,7 @@ class FocusTimerQaIntegrationTest {
             .andExpect(jsonPath("$.data.page").value(1))
             .andExpect(jsonPath("$.data.size").value(2))
             .andExpect(jsonPath("$.data.totalElements").value(3))
+            .andExpect(jsonPath("$.data.completedCount").value(2))
             .andExpect(jsonPath("$.data.session.length()").value(1))
             .andExpect(jsonPath("$.data.session[0].sessionId").value(earliestIdA))
             .andExpect(jsonPath("$.data.session[0].currentCount").isNumber())
@@ -2380,6 +2384,7 @@ class FocusTimerQaIntegrationTest {
                 .param("todoId", Long.toString(activeTodoIdA)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.totalElements").value(1))
+        .andExpect(jsonPath("$.data.completedCount").value(1))
         .andExpect(jsonPath("$.data.session.length()").value(1))
         .andExpect(jsonPath("$.data.session[0].sessionId").value(earliestIdA))
         .andExpect(jsonPath("$.data.session[0].currentCount").isNumber())
