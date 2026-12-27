@@ -24,11 +24,7 @@ jobs:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}
           status: ${{ github.event.workflow_run.conclusion }}
 
-          title: >-
-            ${{ github.event.workflow_run.name == '🧪 CI' &&
-                github.event.workflow_run.head_branch == 'main' &&
-                github.event.workflow_run.event == 'push' &&
-                '🧪 CI / 🚀 Prod CD' || github.event.workflow_run.name }}
+          title: ${{ github.event.workflow_run.name }}
 
           description: |
             **🌿 브랜치:** `${{ github.event.workflow_run.head_branch }}`
