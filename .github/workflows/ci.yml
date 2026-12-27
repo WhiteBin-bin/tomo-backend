@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' || github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -67,14 +67,3 @@ jobs:
             integrations/*/build/reports/
           if-no-files-found: ignore
           retention-days: 7
-
-  deploy-prod:
-    name: 🚀 운영 배포
-    needs: build
-    if: github.repository == 'tomo-project/backend' && github.event_name == 'push' && github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-      id-token: write
-    uses: ./.github/workflows/prod-cd.yml
-    with:
-      use_ci_artifact: true
