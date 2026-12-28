@@ -10,6 +10,10 @@ on:
         description: CI commit SHA
         required: false
         type: string
+      source_actor:
+        description: Original actor who triggered CI
+        required: false
+        type: string
 
 permissions:
   actions: read
@@ -33,6 +37,23 @@ jobs:
       API_PLATFORM: ${{ vars.PROD_API_PLATFORM }}
       TARGET_SHA: ${{ inputs.target_sha || github.sha }}
     steps:
+      - name: 🧾 알림 실행자 메타데이터 생성
+        env:
+          SOURCE_ACTOR: ${{ inputs.source_actor || github.actor }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          actor="$SOURCE_ACTOR"
+          if [[ ! "$actor" =~ ^[A-Za-z0-9-]{1,39}$ ]]; then
+            actor="$GITHUB_ACTOR"
+          fi
+          mkdir -p notification
+          printf '%s\n' "$actor" > notification/source_actor
+      - name: 📤 알림 실행자 메타데이터 보관
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: prod-cd-notify-${{ github.run_id }}-${{ github.run_attempt }}
+          path: notification/source_actor
+          retention-days: 1
       - name: 🔍 CI run 입력 검증
         env:
           CI_RUN_ID: ${{ inputs.ci_run_id }}

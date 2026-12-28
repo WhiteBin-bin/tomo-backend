@@ -21,6 +21,30 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      - name: 📥 Prod CD 원래 실행자 조회
+        if: ${{ github.event.workflow_run.name == '🚀 Prod CD' }}
+        continue-on-error: true
+        uses: actions/download-artifact@cc203385981b70ca67e1cc392babf9cc229d5806 # v4
+        with:
+          name: prod-cd-notify-${{ github.event.workflow_run.id }}-${{ github.event.workflow_run.run_attempt }}
+          path: notification
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: 🧾 알림 실행자 결정
+        id: actor
+        env:
+          RUN_ACTOR: ${{ github.event.workflow_run.actor.login }}
+        run: |
+          actor="$RUN_ACTOR"
+          if [[ -s notification/source_actor ]]; then
+            candidate=$(<notification/source_actor)
+            if [[ "$candidate" =~ ^[A-Za-z0-9-]{1,39}$ ]]; then
+              actor="$candidate"
+            fi
+          fi
+          printf 'name=%s\n' "$actor" >> "$GITHUB_OUTPUT"
+
       - name: 📢 CI/CD 디스코드 알림
         if: ${{ !cancelled() }}
         uses: sarisia/actions-status-discord@v1
@@ -33,7 +57,7 @@ jobs:
           description: |
             **🌿 브랜치:** `${{ github.event.workflow_run.head_branch }}`
             **📊 결과:** `${{ github.event.workflow_run.conclusion }}`
-            **👤 실행자:** `${{ github.event.workflow_run.actor.login }}`
+            **👤 실행자:** `${{ steps.actor.outputs.name }}`
             **🧾 커밋:** `${{ github.event.workflow_run.head_sha }}`
 
           url: ${{ github.event.workflow_run.html_url }}

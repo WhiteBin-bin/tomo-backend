@@ -6,10 +6,10 @@ GitHub의 `production` Environment에 VM의 CPU 아키텍처에 맞는 `PROD_API
 GCP Workload Identity Provider가 Environment 기반 OIDC subject를 검사하면 백엔드 저장소의 `repo:tomo-project/backend:environment:production`을 허용하도록 구성한다.
 같은 Environment의 `TOMO_ENV` Secret에 [운영 프로필](../../apps/api/src/main/resources/application-prod.yaml)의 DB 연결, OAuth, JWT 설정을 여러 줄의 `KEY=VALUE` 형식으로 등록하고 DB 신뢰 저장소는 컨테이너의 `/run/tomo` 아래 파일을 가리키도록 설정한다.
 
-`main` push의 CI가 검사와 JAR artifact 업로드에 성공하면 마지막 단계에서 `ref: main`으로 별도의 **Prod CD** workflow를 dispatch하고 CI run ID와 commit SHA를 전달한다. **Prod CD**는 해당 CI run의 검증된 JAR로 운영 이미지를 빌드해 `docker image save`로 Compose 설정과 함께 전송 파일로 묶는다.
-CI는 `PROD_CD_DISPATCH_TOKEN` Repository Secret의 fine-grained PAT로 dispatch한다. token에는 이 저장소의 `Actions: Read and write` 권한이 필요하다. Prod CD의 실행 주체는 token 소유자가 되며, 완료된 `Prod CD`의 `workflow_run`이 Discord 알림 workflow를 실행한다.
-**Prod CD**는 배포 파일을 IAP로 운영 VM에 전달하고 `docker image load`로 불러온 이미지의 ID를 확인한 뒤 Compose를 갱신하며 내부 헬스체크가 통과하면 배포를 완료한다.
-**Prod CD**는 `TOMO_ENV`를 SSH 표준 입력으로 전달하면서 운영 VM의 릴리스 디렉터리에 읽기·쓰기 권한이 배포 계정에만 있는 `api.env`를 생성한다.
+`main` push에서 CI가 검증과 JAR artifact 업로드를 마치면 `PROD_CD_DISPATCH_TOKEN`으로 `ref: main`의 **Prod CD**를 실행해 CI run ID·commit SHA·원래 `github.actor`를 전달하고, Prod CD는 받은 artifact를 검증해 이미지를 빌드·배포하면서 원래 실행자를 단기 메타데이터 artifact에 기록하며, `discord-notify`는 완료 이벤트를 받아 해당 실행자와 배포 결과를 Discord에 알린다.
+`PROD_CD_DISPATCH_TOKEN`은 Repository Secret에 저장하고 fine-grained PAT에 저장소의 `Actions: Read and write` 권한을 부여하며, GitHub 실행 기록에는 PAT 소유자를 actor로 남기고 Discord 알림에는 CI에서 전달한 원래 실행자를 표시한다.
+**Prod CD**는 IAP로 운영 VM에 배포 파일을 전달하고 `docker image load`로 이미지 ID를 확인한 뒤 Compose를 갱신해 내부 헬스체크를 수행한다.
+**Prod CD**는 `TOMO_ENV`를 SSH 표준 입력으로 전달해 운영 VM의 릴리스 디렉터리에 배포 계정만 읽고 쓸 수 있는 `api.env`를 생성한다.
 
 GitHub Environment에 `PROD_VM_PROJECT`, `PROD_VM_ZONE`, `PROD_VM_NAME`을 추가하고 배포 서비스 계정에 운영 VM의 IAP 터널 및 OS Admin Login 권한을 부여한다.
 배포 스크립트는 `sudo -n`으로 Docker를 실행하고 root 전용 Compose 환경 파일을 읽으면서 공개 서비스 이미지를 내려받는다.

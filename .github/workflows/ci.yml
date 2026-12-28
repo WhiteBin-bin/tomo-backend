@@ -79,4 +79,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --ref main \
             --field ci_run_id="$GITHUB_RUN_ID" \
-            --field target_sha="$GITHUB_SHA"
+            --field target_sha="$GITHUB_SHA" \
+            --field source_actor="$GITHUB_ACTOR"
