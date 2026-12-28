@@ -5,6 +5,9 @@ on:
       use_ci_artifact:
         type: boolean
         default: false
+    secrets:
+      TOMO_ENV:
+        required: true
   workflow_dispatch:
 
 permissions:

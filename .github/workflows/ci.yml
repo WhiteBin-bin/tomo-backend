@@ -78,3 +78,5 @@ jobs:
     uses: ./.github/workflows/prod-cd.yml
     with:
       use_ci_artifact: true
+    secrets:
+      TOMO_ENV: ${{ secrets.TOMO_ENV }}
