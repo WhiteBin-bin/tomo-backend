@@ -6,13 +6,13 @@ GitHub의 `production` Environment에 VM의 CPU 아키텍처에 맞는 `PROD_API
 GCP Workload Identity Provider가 Environment 기반 OIDC subject를 검사하면 백엔드 저장소의 `repo:tomo-project/backend:environment:production`을 허용하도록 구성한다.
 같은 Environment의 `TOMO_ENV` Secret에 [운영 프로필](../../apps/api/src/main/resources/application-prod.yaml)의 DB 연결, OAuth, JWT 설정을 여러 줄의 `KEY=VALUE` 형식으로 등록하고 DB 신뢰 저장소는 컨테이너의 `/run/tomo` 아래 파일을 가리키도록 설정한다.
 
-`main`에 머지한 커밋의 CI가 성공하면 같은 실행에서 **Prod CD**를 호출하고, 검증된 JAR로 빌드한 운영 이미지를 `docker image save`로 Compose 설정과 함께 전송 파일로 묶는다.
+`main` push의 CI가 검사와 JAR artifact 업로드에 성공하면 마지막 단계에서 `ref: main`으로 별도의 **Prod CD** workflow를 dispatch하고 CI run ID와 commit SHA를 전달한다. **Prod CD**는 해당 CI run의 검증된 JAR로 운영 이미지를 빌드해 `docker image save`로 Compose 설정과 함께 전송 파일로 묶는다.
 **Prod CD**는 배포 파일을 IAP로 운영 VM에 전달하고 `docker image load`로 불러온 이미지의 ID를 확인한 뒤 Compose를 갱신하며 내부 헬스체크가 통과하면 배포를 완료한다.
 **Prod CD**는 `TOMO_ENV`를 SSH 표준 입력으로 전달하면서 운영 VM의 릴리스 디렉터리에 읽기·쓰기 권한이 배포 계정에만 있는 `api.env`를 생성한다.
 
 GitHub Environment에 `PROD_VM_PROJECT`, `PROD_VM_ZONE`, `PROD_VM_NAME`을 추가하고 배포 서비스 계정에 운영 VM의 IAP 터널 및 OS Admin Login 권한을 부여한다.
 배포 스크립트는 `sudo -n`으로 Docker를 실행하고 root 전용 Compose 환경 파일을 읽으면서 공개 서비스 이미지를 내려받는다.
-수동 실행이 필요하면 `main`에서 **Prod CD**를 실행하고 실행 요약에서 배포 이미지 태그와 ID를 확인한다.
+수동 실행이 필요하면 `main`에서 **Prod CD**를 입력 없이 실행해 JAR를 직접 빌드하고, 실행 요약에서 배포 이미지 태그와 ID를 확인한다.
 
 ## VM 설정
 

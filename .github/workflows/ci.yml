@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: write
   contents: read
 
 concurrency:
@@ -67,3 +68,14 @@ jobs:
             integrations/*/build/reports/
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: 🚀 main 운영 Prod CD 별도 실행
+        if: github.repository == 'tomo-project/backend' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run prod-cd.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
+            --field ci_run_id="$GITHUB_RUN_ID" \
+            --field target_sha="$GITHUB_SHA"
