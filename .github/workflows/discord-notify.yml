@@ -21,59 +21,21 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: 🔍 자동 운영 배포 결과 확인
-        if: >-
-          github.event.workflow_run.name == '🧪 CI' &&
-          github.event.workflow_run.head_branch == 'main' &&
-          github.event.workflow_run.event == 'push'
-        id: prod
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-        shell: bash
-        run: |
-          gh api --paginate --slurp \
-            "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/$RUN_ATTEMPT/jobs" |
-            jq -r '
-              [.[].jobs[]] as $jobs |
-              ($jobs[] | select(.name == "🧪 검사 및 실행 JAR 빌드") |
-                "ci_status=\(.conclusion)"),
-              ($jobs[] | select(.name == "🚀 운영 배포 / 🚀 운영 서버 배포" and .conclusion != "skipped") |
-                "deploy_status=\(.conclusion)")
-            ' >> "$GITHUB_OUTPUT"
-
       - name: 📢 CI/CD 디스코드 알림
         if: ${{ !cancelled() }}
         uses: sarisia/actions-status-discord@v1
         with:
           webhook: ${{ secrets.DISCORD_WEBHOOK }}
-          status: ${{ steps.prod.outputs.ci_status || github.event.workflow_run.conclusion }}
+          status: ${{ github.event.workflow_run.conclusion }}
 
           title: ${{ github.event.workflow_run.name }}
 
           description: |
             **🌿 브랜치:** `${{ github.event.workflow_run.head_branch }}`
-            **📊 결과:** `${{ steps.prod.outputs.ci_status || github.event.workflow_run.conclusion }}`
+            **📊 결과:** `${{ github.event.workflow_run.conclusion }}`
             **👤 실행자:** `${{ github.event.workflow_run.actor.login }}`
             **🧾 커밋:** `${{ github.event.workflow_run.head_sha }}`
 
-          url: ${{ github.event.workflow_run.html_url }}
-          username: 📢 CI/CD 알림
-          nocontext: true
-
-      - name: 📢 자동 운영 배포 디스코드 알림
-        if: ${{ !cancelled() && steps.prod.outputs.deploy_status != '' }}
-        uses: sarisia/actions-status-discord@v1
-        with:
-          webhook: ${{ secrets.DISCORD_WEBHOOK }}
-          status: ${{ steps.prod.outputs.deploy_status }}
-          title: 🚀 Prod CD
-          description: |
-            **🌿 브랜치:** `${{ github.event.workflow_run.head_branch }}`
-            **📊 결과:** `${{ steps.prod.outputs.deploy_status }}`
-            **👤 실행자:** `${{ github.event.workflow_run.actor.login }}`
-            **🧾 커밋:** `${{ github.event.workflow_run.head_sha }}`
           url: ${{ github.event.workflow_run.html_url }}
           username: 📢 CI/CD 알림
           nocontext: true

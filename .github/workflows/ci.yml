@@ -72,8 +72,9 @@ jobs:
       - name: 🚀 main 운영 Prod CD 별도 실행
         if: github.repository == 'tomo-project/backend' && github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PROD_CD_DISPATCH_TOKEN }}
         run: |
+          : "${GH_TOKEN:?Set PROD_CD_DISPATCH_TOKEN repository secret}"
           gh workflow run prod-cd.yml \
             --repo "$GITHUB_REPOSITORY" \
             --ref main \

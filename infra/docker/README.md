@@ -7,6 +7,7 @@ GCP Workload Identity Provider가 Environment 기반 OIDC subject를 검사하�
 같은 Environment의 `TOMO_ENV` Secret에 [운영 프로필](../../apps/api/src/main/resources/application-prod.yaml)의 DB 연결, OAuth, JWT 설정을 여러 줄의 `KEY=VALUE` 형식으로 등록하고 DB 신뢰 저장소는 컨테이너의 `/run/tomo` 아래 파일을 가리키도록 설정한다.
 
 `main` push의 CI가 검사와 JAR artifact 업로드에 성공하면 마지막 단계에서 `ref: main`으로 별도의 **Prod CD** workflow를 dispatch하고 CI run ID와 commit SHA를 전달한다. **Prod CD**는 해당 CI run의 검증된 JAR로 운영 이미지를 빌드해 `docker image save`로 Compose 설정과 함께 전송 파일로 묶는다.
+CI는 `PROD_CD_DISPATCH_TOKEN` Repository Secret의 fine-grained PAT로 dispatch한다. token에는 이 저장소의 `Actions: Read and write` 권한이 필요하다. Prod CD의 실행 주체는 token 소유자가 되며, 완료된 `Prod CD`의 `workflow_run`이 Discord 알림 workflow를 실행한다.
 **Prod CD**는 배포 파일을 IAP로 운영 VM에 전달하고 `docker image load`로 불러온 이미지의 ID를 확인한 뒤 Compose를 갱신하며 내부 헬스체크가 통과하면 배포를 완료한다.
 **Prod CD**는 `TOMO_ENV`를 SSH 표준 입력으로 전달하면서 운영 VM의 릴리스 디렉터리에 읽기·쓰기 권한이 배포 계정에만 있는 `api.env`를 생성한다.
 
